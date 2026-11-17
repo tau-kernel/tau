@@ -12,17 +12,20 @@ use crate::{
     declare_module,
 };
 use alloc::alloc::Allocator;
-use cake::log::{info, trace};
+use cake::{
+    log::{info, trace},
+    securand::SecuRng,
+};
 use kalloc::{GlobalAllocator, HeapConfig};
 use tmm::{
     ContextualizedError, InitConfig, MapFlags, MapSource, MemError,
     err::Contextualize,
     paging::{
         Address, AddressExt, MemoryFragment, MemoryRange, Page, PageTable, PageTableEntry,
-        PageTableIndex, VirtAddr, asm::InactiveAddressSpace, convert_limine_slice,
+        PageTableIndex, VirtAddr, accessor, asm::InactiveAddressSpace, convert_limine_slice,
         heapless::HeaplessAllocator, primitives::VirtRange,
     },
-    region::{RegionBacking, RegionManager},
+    region::{MemoryRegion, RegionBacking, RegionManager, RegionRequest},
 };
 
 /// Enables or disables allocation debugging based on the ALLOC_DEBUG environment variable.
@@ -148,14 +151,26 @@ fn map_kernel(recursive_idx: PageTableIndex) -> Result<!, MemError> {
 
 unsafe fn init_tmm() -> Result<PageTableIndex, ContextualizedError> {
     let _memory_map = bootloader::memory_map();
-    let recursive_idx = unsafe { find_set_recursive_entry().unwrap() };
+    let hhdm = bootloader::physical_memory_offset();
 
     let mut regions: RegionManager<HeaplessAllocator, 0x20> = RegionManager::new(
         VirtRange::HIGHER_HALF,
         RegionBacking::inline(HeaplessAllocator::new(MapFlags::WRITABLE)),
     );
 
+    regions.commit(MemoryRegion::new(kernel_range(), "kernel"));
+
     memory_map::init_with_manager(&mut regions, &mut cake::securand::SecuRng);
+    unsafe {
+        tmm::bootstrap_offset_recursive(
+            memory_map::get_recursive_local().range.start().l4_index(),
+            hhdm,
+        )
+        .unwrap()
+    };
+
+    let (recursive_idx, _, _, _) =
+        accessor::dissolve_address(memory_map::get_recursive_local().range.start());
 
     let init = InitConfig {
         recursive_idx,
@@ -193,24 +208,6 @@ const RECURSIVE_RANGE_START: PageTableIndex =
 const RECURSIVE_RANGE_END: PageTableIndex =
     unsafe { PageTableIndex::new_unchecked(PageTableIndex::MAX.0 - 1) };
 
-unsafe fn find_set_recursive_entry() -> Option<PageTableIndex> {
-    let l4_phys = tmm::arch::pml4_phys();
-    let pml4_vaddr = l4_phys
-        .translate_offset(bootloader::physical_memory_offset())
-        .expect("Failed to translate PML4 physical address to virtual address");
-    let root = unsafe { &mut *(pml4_vaddr.as_mut_ptr::<PageTable>()) };
-    for i in PageTableIndex::iter_range(RECURSIVE_RANGE_START..RECURSIVE_RANGE_END).rev() {
-        if root.read_entry(i).is_present() {
-            continue;
-        }
-        unsafe {
-            root.set_entry(i, PageTableEntry::new(l4_phys, MapFlags::WRITABLE));
-        }
-        return Some(i);
-    }
-    None
-}
-
 use tmm::memory_map;
 unsafe extern "C" {
     #[link_name = "kernel_start"]
@@ -223,6 +220,12 @@ memory_map! {
         /// Area of memory that is shared between all cores.
        SHM = {
             name: "SHared Memory",
+            size: 1 L4,
+            align: 1 L4,
+        },
+        /// The recursive slot for the current address space.
+        RECURSIVE_LOCAL = {
+            name: "local recursive idx",
             size: 1 L4,
             align: 1 L4,
         },
@@ -249,5 +252,5 @@ memory_map! {
             name: "Scratch page",
             size: 1 L3,
             align: 1 L3,
-        }
+        },
 }

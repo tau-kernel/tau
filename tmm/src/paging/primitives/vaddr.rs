@@ -2,7 +2,7 @@
 use crate::{
     arch,
     paging::{
-        Address,
+        Address, PageTableIndex, accessor,
         primitives::{Primitive, impl_ops},
     },
 };
@@ -35,6 +35,42 @@ impl VirtAddr {
     /// Returns true if the virtual address is null (0).
     pub const fn is_null(&self) -> bool {
         self.0 == 0
+    }
+
+    /// Dissolves a virtual address into its constituent page table indices for each level of the page table hierarchy.
+    pub const fn dissolve(
+        self,
+    ) -> (
+        PageTableIndex,
+        PageTableIndex,
+        PageTableIndex,
+        PageTableIndex,
+    ) {
+        accessor::dissolve_address(self)
+    }
+
+    /// Returns the index in the l4 table this address corresponds to.
+    pub const fn l4_index(&self) -> PageTableIndex {
+        let (l4, _, _, _) = self.dissolve();
+        l4
+    }
+
+    /// Returns the index in the l3 table this address corresponds to.
+    pub const fn l3_index(&self) -> PageTableIndex {
+        let (_, l3, _, _) = self.dissolve();
+        l3
+    }
+
+    /// Returns the index in the l2 table this address corresponds to.
+    pub const fn l2_index(&self) -> PageTableIndex {
+        let (_, _, l2, _) = self.dissolve();
+        l2
+    }
+
+    /// Returns the index in the l1 table this address corresponds to.
+    pub const fn l1_index(&self) -> PageTableIndex {
+        let (_, _, _, l1) = self.dissolve();
+        l1
     }
 }
 

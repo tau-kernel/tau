@@ -35,8 +35,8 @@ use crate::{
     err::Contextualize,
     paging::{
         Address, AddressExt, FragmentManager, FragmentSize, Frame, Large, MemoryFragment, Page,
-        PageTableIndex, PhysAddr, VirtAddr, asm, limine::LimineEntry, operation::OperationAllSizes,
-        primitives::MemoryRange,
+        PageTable, PageTableEntry, PageTableIndex, PhysAddr, VirtAddr, asm, limine::LimineEntry,
+        operation::OperationAllSizes, primitives::MemoryRange,
     },
 };
 
@@ -143,6 +143,28 @@ pub unsafe fn init(init_config: InitConfig) -> Result<(), ContextualizedError> {
             init_config,
         )
     }
+}
+
+/// Sets the given index in the root table as a recursive index.
+pub unsafe fn bootstrap_offset_recursive(
+    idx: PageTableIndex,
+    hhdm: VirtAddr,
+) -> Result<(), MemError> {
+    let l4_frame = arch::pml4_phys();
+    let l4 = l4_frame
+        .translate_offset(hhdm)
+        .ok_or(MemError::InvalidOperation)?;
+    let l4 = unsafe { &mut *l4.as_mut_ptr::<PageTable>() };
+    let entry_value = l4.read_entry(idx);
+    if entry_value.is_present() {
+        return mem_err!(Err MalformedPageStructure::AlreadyMapped(entry_value.addr()));
+    }
+
+    unsafe {
+        l4.set_entry(idx, PageTableEntry::new(l4_frame, MapFlags::WRITABLE));
+    }
+
+    Ok(())
 }
 
 /// A source of physical memory for mapping virtual addresses.
