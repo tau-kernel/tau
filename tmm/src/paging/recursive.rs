@@ -1,11 +1,10 @@
 use core::fmt::Debug;
 
-
 use crate::{
-    MapFlags, MemError,
-    mem_err,
+    MapFlags, MemError, mem_err,
     paging::{
-        Address, FragmentManager, Frame, Large, Medium, MemoryFragment, PageTable, PageTableEntry, PageTableIndex, Small, VirtAddr,
+        Address, AddressExt, FragmentManager, Frame, Large, Medium, MemoryFragment, PageTable,
+        PageTableEntry, PageTableIndex, Small, VirtAddr,
         accessor::{self, PagetableAccessor, TablePointer},
         map::{Flush, MemoryMapper, SizedMemoryMapper, Unmapped},
         primitives::AnyPage,
@@ -34,6 +33,19 @@ impl<'a> RecursivePageTable<'a> {
         Self {
             root_table,
             recursive_index,
+        }
+    }
+
+    pub(crate) unsafe fn current(recursive_index: PageTableIndex) -> Self {
+        let addr = accessor::build_vaddress(
+            recursive_index,
+            recursive_index,
+            recursive_index,
+            recursive_index,
+        );
+        Self {
+            recursive_index,
+            root_table: unsafe { &mut *addr.as_mut_ptr() },
         }
     }
 

@@ -4,7 +4,7 @@ use crate::paging::primitives::{AnyFragment, PageClass, Primitive};
 use crate::paging::{Address, AddressExt, Large, Medium, Small, VirtAddr};
 use crate::{align, paging::FragmentSize};
 use core::fmt::Debug;
-use core::mem::transmute;
+use core::mem::{self, transmute};
 
 /// A page on the current architecture.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -56,6 +56,15 @@ impl<S: FragmentSize> Page<S> {
     pub unsafe fn fill(&self, value: u8) {
         let ptr = self.start_address.as_mut_ptr::<u8>();
         unsafe { core::ptr::write_bytes(ptr, value, S::SIZE as usize) };
+    }
+}
+
+impl Page<Large> {
+    pub fn cast<S>(self) -> Page<S>
+    where
+        S: FragmentSize,
+    {
+        unsafe { mem::transmute(self) }
     }
 }
 

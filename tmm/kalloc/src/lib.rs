@@ -15,6 +15,7 @@ use alloc::alloc::{AllocError, Allocator};
 use tmm::{
     ContextualizedError, MemError,
     corelocal::{CoreLocal, NoDefaultInit, no_default_init},
+    err::Contextualize,
     paging::AddressExt,
 };
 

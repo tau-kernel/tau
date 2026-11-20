@@ -6,28 +6,28 @@ pub mod phys;
 pub mod virt;
 
 /// The number of u64 entries required to represent a given number of bytes in a bitmap.
-const fn entries_for_bytes(bytes: u64) -> u64 {
+pub const fn entries_for_bytes(bytes: u64) -> u64 {
     n_pages_for_bytes(bytes).div_ceil(u64::BITS as u64)
 }
 
 /// The bit alignment required to represent a given byte alignment in a bitmap.
-const fn align_in_bits(byte_alignment: Alignment) -> Alignment {
+pub const fn align_in_bits(byte_alignment: Alignment) -> Alignment {
     Alignment::new(byte_alignment.as_usize().div_ceil(L1_PAGE_SIZE as usize)).unwrap()
 }
 
 /// The number of pages required to represent a given number of bytes, based on the L1 page size.
-const fn n_pages_for_bytes(bytes: u64) -> u64 {
+pub const fn n_pages_for_bytes(bytes: u64) -> u64 {
     bytes.div_ceil(L1_PAGE_SIZE)
 }
 
 /// Converts a bit index in a bitmap to the corresponding address, given a base address.
-const fn bit_index_as_address<A: const Address>(bit_index: u64, base: A) -> A {
+pub const fn bit_index_as_address<A: const Address>(bit_index: u64, base: A) -> A {
     let offset = bit_index * L1_PAGE_SIZE;
     base + offset
 }
 
 /// Converts an address to the corresponding bit index in a bitmap, given a base address.
-const fn address_as_bit_index<A: const Address>(address: A, base: A) -> Option<BitPtr> {
+pub const fn address_as_bit_index<A: const Address>(address: A, base: A) -> Option<BitPtr> {
     let offset = match address.as_u64().checked_sub(base.as_u64()) {
         Some(offset) => offset,
         None => return None,

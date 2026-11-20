@@ -2,7 +2,7 @@
 use crate::{
     arch,
     paging::{
-        Address,
+        Address, VirtAddr,
         primitives::{Primitive, impl_ops},
     },
 };
@@ -45,5 +45,16 @@ const impl Address for PhysAddr {
 
     fn as_u64(&self) -> u64 {
         self.0
+    }
+}
+
+impl PhysAddr {
+    /// Applies the given HHDM offset to the frame's starting address, returning the resulting virtual address.
+    pub const fn translate_offset(&self, offset: VirtAddr) -> Option<VirtAddr> {
+        let addr = match self.as_u64().checked_add(offset.as_u64()) {
+            Some(addr) => addr,
+            None => return None,
+        };
+        VirtAddr::try_new(addr)
     }
 }

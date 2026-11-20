@@ -119,6 +119,9 @@ pub enum MemError {
     /// The requested operation is invalid in the current context, such as attempting to perform an operation that is not allowed or supported.
     #[error("The requested operation is invalid in the current context.")]
     InvalidOperation,
+    /// The requested operation was already completed and cannot be completed again.
+    #[error("The requested operation was already completed and cannot be completed again.")]
+    AlreadyInitialized,
     /// The requested operation failed due to an error in the copy mappings operation, such as a failure to copy mappings between page tables or address spaces.
     #[error("The requested operation failed due to an error in the copy mappings operation: {0:?}")]
     CopyMappingError(#[from] CopyMappingError),

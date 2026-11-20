@@ -87,7 +87,7 @@ impl<'a, 'b> ToTokens for ManagerInitStmt<'a, 'b> {
         tokens.extend(quote! {{
                 let mut val = Some(#manager.fulfill_and_commit(#rng, #request_path)
                     .expect(concat!("failed to fulfill kernel range ", #request_pretty_name)));
-                ::cake::log::info!(target: "memory_map", "mapped range {} to {:?}", #request_pretty_name, val);
+                ::cake::log::info!(target: "memory_map", "mapped range {} to {:?}", #request_pretty_name, val.unwrap().range);
                 #response_path.call_once(|| val.take().unwrap());
                 assert!(val.is_none(), "Response already init!");
         }});
