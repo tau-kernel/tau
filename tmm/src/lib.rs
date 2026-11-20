@@ -532,3 +532,70 @@ macro_rules! mem_err {
     };
 
 }
+
+/// Takes the given expr and multiplies it by a unit.
+///
+/// ```
+///
+/// let val = size_unit!(1 KiB);
+/// assert_eq!(val, 1024)
+/// ```
+#[macro_export]
+macro_rules! size_unit {
+    ($size_b: tt) => {
+        $size_b
+    };
+    ($size_kib: tt KiB) => {
+        $size_kib * 1024
+    };
+    ($size_mib: tt MiB) => {
+        $size_mib * 1024 * 1024
+    };
+    ($size_gib: tt GiB) => {
+        $size_gib * 1024 * 1024 * 1024
+    };
+    ($size_l1_pages: tt L1) => {
+        $size_l1_pages * $crate::arch::L1_PAGE_SIZE
+    };
+    ($size_l2_pages: tt L2) => {
+        $size_l2_pages * $crate::arch::L2_PAGE_SIZE
+    };
+    ($size_l3_pages: tt L3) => {
+        $size_l3_pages * $crate::arch::L3_PAGE_SIZE
+    };
+    ($size_l4_pages: tt L4) => {
+        $size_l4_pages * $crate::arch::L3_PAGE_SIZE * $crate::arch::L1_PAGE_SIZE
+    };
+
+    ($_: tt $invalid: ident) => {
+        compile_error!(concat!("Invalid unit: ", stringify!($invalid)))
+    };
+}
+
+/// Takes the given literal and multiplies it by a unit, panicking if it's not a power of two.
+///
+/// ```
+/// #use core::mem::Alignment;
+///
+/// let val = align_unit!(1 KiB);
+/// assert_eq!(val, Alignment::new(1024).unwrap())
+/// ```
+#[macro_export]
+macro_rules! align_unit {
+    ($size: literal $unit: ident) => {{
+        const ALIGNMENT: core::mem::Alignment = {
+        let size: usize = $crate::size_unit!($size $unit) as usize;
+            if !size.is_power_of_two() {
+                panic!(concat!(
+                    stringify!($size),
+                    " ",
+                    stringify!($unit),
+                    " is not a power of two!"
+                ))
+            }
+            unsafe { core::mem::Alignment::new_unchecked(size) }
+        };
+
+        ALIGNMENT
+    }};
+}

@@ -128,10 +128,6 @@ pub enum MemError {
 }
 
 impl MemError {
-    pub fn with_ctx(self, ctx: &'static str) -> ContextualizedError {
-        ContextualizedError::new(self, ctx)
-    }
-
     pub(crate) fn scratch_space_too_small(provided: u64) -> Self {
         Self::ScratchSpaceTooSmall {
             provided,
@@ -180,12 +176,17 @@ impl ContextualizedError {
     }
 }
 
-pub trait Contextualize<T> {
-    fn with_ctx(self, ctx: &'static str) -> Result<T, ContextualizedError>;
+pub impl(self) trait Contextualize {
+    type WithContext;
+
+    /// Adds the given string as context to the error. This is used for better human readable errors.
+    fn with_ctx(self, ctx: &'static str) -> Self::WithContext;
 }
 
-impl<T> Contextualize<T> for Result<T, MemError> {
-    fn with_ctx(self, ctx: &'static str) -> Result<T, ContextualizedError> {
+impl<T> Contextualize for Result<T, MemError> {
+    type WithContext = Result<T, ContextualizedError>;
+
+    fn with_ctx(self, ctx: &'static str) -> Self::WithContext {
         match self {
             Ok(inner) => Ok(inner),
             Err(err) => Err(ContextualizedError::from_raw_parts(
@@ -194,6 +195,34 @@ impl<T> Contextualize<T> for Result<T, MemError> {
                 ctx,
             )),
         }
+    }
+}
+
+impl<T> Contextualize for Result<T, ContextualizedError> {
+    type WithContext = Result<T, ContextualizedError>;
+
+    fn with_ctx(self, ctx: &'static str) -> Self::WithContext {
+        match self {
+            Ok(inner) => Ok(inner),
+            Err(err) => Err(err.with_ctx(ctx)),
+        }
+    }
+}
+
+impl Contextualize for ContextualizedError {
+    type WithContext = ContextualizedError;
+
+    fn with_ctx(mut self, ctx: &'static str) -> Self::WithContext {
+        let _ = self.context_stack.try_push(ctx);
+        self
+    }
+}
+
+impl Contextualize for MemError {
+    type WithContext = ContextualizedError;
+
+    fn with_ctx(self, ctx: &'static str) -> Self::WithContext {
+        ContextualizedError::from_raw_parts(self, stacktrace::collect_stacktrace(), ctx)
     }
 }
 
