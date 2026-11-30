@@ -22,13 +22,19 @@ impl Parse for RegionInfo {
             input.parse::<kw::reserved>()?;
         }
 
+        let is_shared = input.peek(kw::shared);
+
+        if is_shared {
+            input.parse::<kw::shared>()?;
+        }
+
         let name = input.parse::<Ident>()?;
         input.parse::<Token![=]>()?;
         let region;
         syn::braced!(region in input);
         let mut reader = region.parse::<FieldReader>()?;
         let pretty_name = reader.get_string("name")?;
-        let region = Region::from_reader(reader, is_reserved)?;
+        let region = Region::from_reader(reader, is_reserved, is_shared)?;
 
         Ok(Self {
             attribs,
@@ -46,7 +52,11 @@ pub enum Region {
 }
 
 impl Region {
-    fn from_reader(mut reader: FieldReader, is_reserved: bool) -> Result<Self, syn::Error> {
+    fn from_reader(
+        mut reader: FieldReader,
+        is_reserved: bool,
+        is_shared: bool,
+    ) -> Result<Self, syn::Error> {
         if is_reserved {
             let start = reader.get_memory("start")?;
             let end = reader.get_memory("end")?;
@@ -56,7 +66,11 @@ impl Region {
         let size = reader.get_memory("size")?;
         let align = reader.get_memory("align")?;
         reader.check_empty()?;
-        Ok(Self::Request(RequestedRegion { size, align }))
+        Ok(Self::Request(RequestedRegion {
+            size,
+            align,
+            is_shared,
+        }))
     }
 }
 
@@ -64,6 +78,7 @@ impl Region {
 pub struct RequestedRegion {
     pub size: Memory,
     pub align: Memory,
+    pub is_shared: bool,
 }
 
 #[derive(Debug, Clone)]

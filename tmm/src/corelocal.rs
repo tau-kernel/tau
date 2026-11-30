@@ -1,4 +1,4 @@
-use core::{cell::UnsafeCell, fmt};
+use core::{cell::UnsafeCell, fmt, marker::PhantomData};
 
 use alloc::{boxed::Box, vec::Vec};
 use cake::{Once, log::info};
@@ -117,6 +117,9 @@ where
     }
 }
 
+unsafe impl<T, I> Sync for CoreLocal<T, I> {}
+unsafe impl<T, I> Send for CoreLocal<T, I> {}
+
 impl<T, I> CoreLocal<T, I>
 where
     I: HasDefaultInit<T>,
@@ -227,9 +230,6 @@ where
     }
 }
 
-unsafe impl<T, I: Send> Send for CoreLocal<T, I> {}
-unsafe impl<T, I: Sync> Sync for CoreLocal<T, I> {}
-
 /// A core-local initializer that does not provide a default initializer. This is useful for types that require explicit initialization for each core.
 #[derive(Debug)]
 pub struct NoDefaultInit;
@@ -242,5 +242,35 @@ pub const fn no_default_init() -> NoDefaultInit {
 impl<T> CoreLocalInitializer<T> for NoDefaultInit {
     fn init(&self, _core_id: usize) -> T {
         panic!("CoreLocal value not initialized for this core");
+    }
+}
+
+/// A core-local initializer that initializes a new default instance for each core.
+#[derive(Debug)]
+pub struct DefaultInit<T>
+where
+    T: Default,
+{
+    _marker: PhantomData<T>,
+}
+
+/// Creates a new `DefaultInit` with the given value. This value will initialized by calling `T::default` for each core.
+pub const fn default_init<T>() -> DefaultInit<T>
+where
+    T: Default,
+{
+    DefaultInit {
+        _marker: PhantomData,
+    }
+}
+
+impl<T> HasDefaultInit<T> for DefaultInit<T> where T: Default {}
+
+impl<T> CoreLocalInitializer<T> for DefaultInit<T>
+where
+    T: Default,
+{
+    fn init(&self, _core_id: usize) -> T {
+        T::default()
     }
 }

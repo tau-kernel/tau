@@ -8,14 +8,39 @@ use syn::{Attribute, Ident, LitStr};
 #[derive(Clone, Debug)]
 struct ResponseStatic {
     name: Ident,
+    is_shared: bool,
 }
 
 impl ToTokens for ResponseStatic {
     fn to_tokens(&self, tokens: &mut proc_macro2::TokenStream) {
         let name = &self.name;
+        if self.is_shared {
+            tokens.extend(quote! {
+                static #name: Once<MemoryRegion> = Once::new();
+            });
+            return;
+        }
         tokens.extend(quote! {
-            static #name: Once<MemoryRegion> = Once::new();
-        });
+               static #name: CoreLocal<OnceCell<MemoryRegion>, DefaultInit<OnceCell<MemoryRegion>>> = CoreLocal::new(default_init());
+            });
+    }
+}
+
+impl ResponseStatic {
+    pub fn init_statement(&self, module: Ident) -> proc_macro2::TokenStream {
+        let name = &self.name;
+        let response_path = quote! {
+            #module::#name
+        };
+
+        if self.is_shared {
+            return quote! {
+            #response_path.call_once(|| val.take().unwrap());
+            };
+        }
+        return quote! {
+            #response_path.get().get_or_init(|| val.take().unwrap());
+        };
     }
 }
 
@@ -78,17 +103,17 @@ impl<'a, 'b> ToTokens for ManagerInitStmt<'a, 'b> {
         //     req: RegionRequest,
         // ) -> Option<MemoryRegion>
 
+        let init_stmt = response.init_statement(module.clone());
+
         let request_path = quote! {
             #module::#request_name
         };
-        let response_path = quote! {
-            #module::#response_name
-        };
+
         tokens.extend(quote! {{
                 let mut val = Some(#manager.fulfill_and_commit(#rng, #request_path)
                     .expect(concat!("failed to fulfill kernel range ", #request_pretty_name)));
                 ::cake::log::info!(target: "memory_map", "mapped range {} to {:?}", #request_pretty_name, val.unwrap().range);
-                #response_path.call_once(|| val.take().unwrap());
+                #init_stmt
                 assert!(val.is_none(), "Response already init!");
         }});
     }
@@ -158,6 +183,7 @@ impl Request {
             },
             response_static: ResponseStatic {
                 name: format_ident!("{}_RESPONSE", &info.ident),
+                is_shared: data.is_shared,
             },
         }
     }
@@ -170,6 +196,7 @@ impl Request {
             response_static,
         } = &self;
         ts.extend(quote! {
+            #(#attribs)*
             mod #module {
                 use super::*;
                 pub(super) #request_const
@@ -201,10 +228,19 @@ impl Request {
         let attribs = &self.attribs;
         let module = &self.module;
         let resp_path = quote! {#module::#response};
-        ts.extend(quote! {
+        if self.response_static.is_shared {
+            ts.extend(quote! {
             #(#attribs)*
             pub fn #getter_fn() -> &'static MemoryRegion {
                 #resp_path.get().expect(concat!(stringify!(#getter_fn), ": Failed to get region, is it uninit?"))
+            }
+        });
+            return;
+        }
+        ts.extend(quote! {
+            #(#attribs)*
+            pub fn #getter_fn() -> &'static MemoryRegion {
+                #resp_path.get().get().expect(concat!(stringify!(#getter_fn), ": Failed to get region, is it uninit?"))
             }
         });
     }
@@ -262,8 +298,9 @@ impl ToTokens for MemoryMap {
             /// The memory map for the kernel.
             pub mod memory_map {
                 use ::cake::Once;
+                use ::core::cell::OnceCell;
                 use ::alloc::alloc::Allocator;
-                use ::tmm::{region::{MemoryRegion, RegionRequest}, paging::primitives::{VirtRange, VirtAddr, address::Address}};
+                use ::tmm::{region::{MemoryRegion, RegionRequest}, paging::primitives::{VirtRange, VirtAddr, address::Address}, corelocal::*};
             #modules
             #getters
 

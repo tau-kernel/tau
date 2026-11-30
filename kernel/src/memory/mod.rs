@@ -1,6 +1,7 @@
 use core::{
     alloc::Layout,
     arch::asm,
+    cell::OnceCell,
     convert::Infallible,
     mem::Alignment,
     ptr::{self},
@@ -11,7 +12,7 @@ use crate::{
     bootloader::{self},
     declare_module,
 };
-use alloc::alloc::Allocator;
+use alloc::{alloc::Allocator, boxed::Box};
 use cake::{
     log::{info, trace},
     securand::SecuRng,
@@ -19,6 +20,7 @@ use cake::{
 use kalloc::{GlobalAllocator, HeapConfig};
 use tmm::{
     ContextualizedError, InitConfig, MapFlags, MapSource, MemError,
+    corelocal::{CoreLocal, DefaultInit, FnInit, default_init},
     err::Contextualize,
     paging::{
         Address, AddressExt, MemoryFragment, MemoryRange, Page, PageTable, PageTableEntry,
@@ -194,11 +196,6 @@ unsafe fn init_tmm() -> Result<PageTableIndex, ContextualizedError> {
     Ok(recursive_idx)
 }
 
-const RECURSIVE_RANGE_START: PageTableIndex =
-    PageTableIndex::new(PageTableIndex::MAX.0 - (PageTableIndex::MAX.0 / 4));
-const RECURSIVE_RANGE_END: PageTableIndex =
-    unsafe { PageTableIndex::new_unchecked(PageTableIndex::MAX.0 - 1) };
-
 use tmm::memory_map;
 unsafe extern "C" {
     #[link_name = "kernel_start"]
@@ -209,7 +206,7 @@ unsafe extern "C" {
 
 memory_map! {
         /// Area of memory that is shared between all cores.
-       SHM = {
+       shared SHM = {
             name: "SHared Memory",
             size: 1 L4,
             align: 1 L4,
@@ -227,7 +224,7 @@ memory_map! {
             align: 1 GiB,
         },
         /// Heap memory shared between all cores.
-        SHM_HEAP = {
+        shared SHM_HEAP = {
             name: "SHared Memory Heap",
             size: 4 GiB,
             align: 1 GiB,

@@ -16,13 +16,12 @@ however. i made a mistake implementing this: a GIANT commit with 3 billion chang
 ## the initial idea
 
 
-step    0: plum regionmanager into AddressSpace so we can reserve regions in tmm
-step   -2: add remove_region to region manager
-step   -1: remove most of the init config, use regions instead 
-step -1.1: memory_map! should be able to be core local
-step    1: delete InactiveAddressSpace, MountedAddressSpace -> BootstrapASB or smth
-step    ?: AddressSpaceContext type
-step    2: 
+- [ ] step    0: plum regionmanager into AddressSpace so we can reserve regions in tmm
+- [x] step   -2: add remove_region to region manager
+- [ ] step   -1: remove most of the init config, use regions instead 
+- [ ] step -1.1: memory_map! should be able to be core local
+- [ ] step    1: delete InactiveAddressSpace, MountedAddressSpace -> BootstrapASB or smth
+- [ ] step    ?: AddressSpaceContext type
 
 ...
 

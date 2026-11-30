@@ -16,6 +16,7 @@ pub use value::*;
 
 mod kw {
     syn::custom_keyword!(reserved);
+    syn::custom_keyword!(shared);
 }
 
 type RegionInfoList = Punctuated<RegionInfo, Token![,]>;
