@@ -37,12 +37,7 @@ impl<'a> RecursivePageTable<'a> {
     }
 
     pub(crate) unsafe fn current(recursive_index: PageTableIndex) -> Self {
-        let addr = accessor::build_vaddress(
-            recursive_index,
-            recursive_index,
-            recursive_index,
-            recursive_index,
-        );
+        let addr = accessor::splat(recursive_index).start_address();
         Self {
             recursive_index,
             root_table: unsafe { &mut *addr.as_mut_ptr() },

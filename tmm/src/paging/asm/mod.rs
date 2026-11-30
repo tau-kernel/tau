@@ -43,14 +43,14 @@ pub(crate) struct AddressSpace {
 }
 
 impl AddressSpace {
-    pub(crate) fn new(
-        mapper: RecursivePageTable<'static>,
+    pub(crate) unsafe fn bootstrap(
         l4_table_frame: Frame<Small>,
         scratch_page: Page<Large>,
+        recursive_idx: PageTableIndex,
     ) -> Self {
-        let l4_table = mapper.p4().as_page();
+        let l4_table = accessor::splat(recursive_idx);
         Self {
-            mapper: LocalMemoryMapper::new(mapper),
+            mapper: LocalMemoryMapper::new(unsafe { RecursivePageTable::current(recursive_idx) }),
             l4_table_frame,
             scratch_page,
             l4_table,
@@ -162,16 +162,13 @@ pub(crate) fn activate_inactive_space(
 pub unsafe fn prepare_inactive_space(
     space: inactive::InactiveAddressSpace,
 ) -> Result<Frame<Small>, MemError> {
-    let pml4_page = accessor::build_vaddress(
-        space.recursive_index,
-        space.recursive_index,
-        space.recursive_index,
-        space.recursive_index,
-    );
-    let pml4 = unsafe { &mut *(pml4_page.as_mut_ptr::<PageTable>()) };
-    let mapper = unsafe { RecursivePageTable::new(pml4, space.recursive_index) };
-
-    let new_space = AddressSpace::new(mapper, space.l4_table_frame, space.scratch_page);
+    let new_space = unsafe {
+        AddressSpace::bootstrap(
+            space.l4_table_frame,
+            space.scratch_page,
+            space.recursive_index,
+        )
+    };
     let l4_frame = new_space.l4_table_frame;
 
     unsafe { set_active(new_space)? };

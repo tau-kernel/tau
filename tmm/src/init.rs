@@ -8,7 +8,7 @@ use crate::{
     err::Contextualize,
     paging::{
         Address, AddressExt, Frame, PageTable, Small, accessor,
-        asm::{self, InactiveAddressSpace},
+        asm::{self, AddressSpace, InactiveAddressSpace},
         map::DataAllocator,
         map_from,
     },
@@ -52,12 +52,10 @@ pub(crate) unsafe fn init_unchecked(
     // Initialize the mapper and set it as the active mapper for the system.
     // This is necessary to perform any virtual memory operations, including mapping the scratch space.
     let bootstrap_table =
-        unsafe { InactiveAddressSpace::bootstrap(cr3, config.zero_page, config.recursive_idx) };
-    unsafe {
-        bootstrap_table
-            .activate()
-            .with_ctx("failed to activate bootstrap table")?
-    };
+        unsafe { AddressSpace::bootstrap(cr3, config.zero_page, config.recursive_idx) };
+    unsafe { asm::set_active(bootstrap_table) }
+        .with_ctx("failed to set active table")?
+        .unwrap();
 
     info!("Found {} bytes of usable memory", walker.usable_memory());
 

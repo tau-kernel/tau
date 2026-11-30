@@ -5,7 +5,8 @@ use cake::trace_disabled;
 
 use crate::{
     MapFlags,
-    MemError::{self}, arch, mem_err,
+    MemError::{self},
+    arch, mem_err,
     paging::{
         Address, AddressExt, FragmentManager, FragmentSize, Frame, FullManager, Large, Medium,
         MemoryFragment, MemoryRange, Page, PageTable, PageTableEntry, PageTableIndex, PhysAddr,
@@ -202,6 +203,11 @@ pub const fn build_vaddress(
     l1_idx: PageTableIndex,
 ) -> VirtAddr {
     VirtAddr::new_truncate(build_address(l4_idx, l3_idx, l2_idx, l1_idx))
+}
+
+/// Builds a virtual address from the given page table indices for each level of the page table hierarchy.
+pub const fn splat(s: PageTableIndex) -> Page<Small> {
+    unsafe { Page::from_start_address_unchecked(build_vaddress(s, s, s, s)) }
 }
 
 /// Dissolves a virtual address into its constituent page table indices for each level of the page table hierarchy.
