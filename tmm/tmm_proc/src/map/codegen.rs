@@ -300,7 +300,7 @@ impl ToTokens for MemoryMap {
                 use ::cake::Once;
                 use ::core::cell::OnceCell;
                 use ::alloc::alloc::Allocator;
-                use ::tmm::{region::{MemoryRegion, RegionRequest}, paging::primitives::{VirtRange, VirtAddr, address::Address}, corelocal::*};
+                use super::tmm::{region::{MemoryRegion, RegionRequest}, paging::primitives::{VirtRange, VirtAddr, address::Address}, corelocal::*};
             #modules
             #getters
 
@@ -308,7 +308,7 @@ impl ToTokens for MemoryMap {
 
             /// Inits all of the regions with the given region manager.
             pub fn init_with_manager<A: Allocator + Clone, R: ::cake::rand::Rng, const INLINE_CAP: usize>
-                    (#builder_ident: &mut ::tmm::region::RegionManager<A, INLINE_CAP>, rng: &mut R) {
+                    (#builder_ident: &mut super::tmm::region::RegionManager<A, INLINE_CAP>, rng: &mut R) {
                         #reservation_stmts
 
                         #requests

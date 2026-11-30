@@ -604,3 +604,22 @@ macro_rules! align_unit {
         ALIGNMENT
     }};
 }
+
+pub(crate) mod regions {
+    use crate as tmm;
+
+    super::memory_map! {
+            /// Local general purpose memory range
+            LOCAL_MANAGED = {
+                name: "Local Managed",
+                size: 8 GiB,
+                align: 2 GiB,
+            },
+            /// The core local scratch page
+            SCRATCH = {
+                name: "Scratch page",
+                size: 1 L3,
+                align: 1 L3,
+            },
+    }
+}

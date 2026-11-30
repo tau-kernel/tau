@@ -124,7 +124,7 @@ fn map_kernel(recursive_idx: PageTableIndex) -> Result<!, MemError> {
         kernel_range
     );
     builder.copy_mappings_from_base(kernel_range, None)?;
-    builder.copy_mappings_from_base(memory_map::get_local_managed().range, None)?;
+    // builder.copy_mappings_from_base(memory_map::get_local_managed().range, None)?;
 
     let new_as = builder
         .unmount()
@@ -165,16 +165,16 @@ unsafe fn init_tmm() -> Result<PageTableIndex, ContextualizedError> {
     memory_map::init_with_manager(&mut regions, &mut cake::securand::SecuRng);
     let recursive_idx = unsafe { tmm::bootstrap_offset_in(hhdm, &mut regions).unwrap() };
 
-    let init = InitConfig {
-        recursive_idx,
-        managed_range: memory_map::get_local_managed().range,
-        zero_page: Page::from_start_address(memory_map::get_scratch().range.start()).unwrap(),
-        memory_map: convert_limine_slice(bootloader::memory_map()),
-    };
+    // let init = InitConfig {
+    //     recursive_idx,
+    //     managed_range: memory_map::get_local_managed().range,
+    //     zero_page: Page::from_start_address(memory_map::get_scratch().range.start()).unwrap(),
+    //     memory_map: convert_limine_slice(bootloader::memory_map()),
+    // };
 
-    info!("Initializing tmm {:?}", init);
-    unsafe { tmm::init(init) }?;
-    info!("Memory manager initialized");
+    // info!("Initializing tmm {:?}", init);
+    // unsafe { tmm::init(init) }?;
+    // info!("Memory manager initialized");
 
     // Copy the kernel mappings into the managed range so it isn't lost when the kernel is remapped.
     let alloc = HeaplessAllocator::new(MapFlags::WRITABLE);
@@ -204,18 +204,14 @@ unsafe extern "C" {
     static KERNEL_END: u8;
 }
 
+use tmm;
+
 memory_map! {
         /// Area of memory that is shared between all cores.
        shared SHM = {
             name: "SHared Memory",
             size: 1 L4,
             align: 1 L4,
-        },
-        /// Local general purpose memory range
-        LOCAL_MANAGED = {
-            name: "Local Managed",
-            size: 8 GiB,
-            align: 2 GiB,
         },
         /// Local heap area.
         LOCAL_HEAP = {
@@ -228,11 +224,5 @@ memory_map! {
             name: "SHared Memory Heap",
             size: 4 GiB,
             align: 1 GiB,
-        },
-        /// The core local scratch page
-        SCRATCH = {
-            name: "Scratch page",
-            size: 1 L3,
-            align: 1 L3,
         },
 }
