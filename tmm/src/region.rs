@@ -4,8 +4,11 @@ use alloc::alloc::Allocator;
 use cake::{Rng, log::error, rand::RngExt, securand::SecuRng};
 
 use crate::{
-    align,
-    paging::{Address, VirtAddr, primitives::VirtRange},
+    MemError, align, arch, mem_err,
+    paging::{
+        Address, FragmentSize, Large, MemoryFragment, Page, PageTableIndex, VirtAddr,
+        primitives::VirtRange,
+    },
 };
 
 mod backing;
@@ -176,5 +179,50 @@ impl<A: Allocator + Clone, const INLINE_CAP: usize> RegionManager<A, INLINE_CAP>
         let region = self.fulfill_raw(r, req)?;
         self.commit(region);
         Some(region)
+    }
+
+    /// Reserves a page of the given size.
+    pub fn reserve_page<R: Rng, S: FragmentSize>(
+        &mut self,
+        r: &mut R,
+        name: &'static str,
+    ) -> Option<Page<S>> {
+        return self
+            .fulfill_and_commit(
+                r,
+                RegionRequest {
+                    name,
+                    size: S::SIZE,
+                    alignment: S::ALIGNMENT,
+                },
+            )
+            .map(|v| unsafe { Page::from_start_address_unchecked(v.range.start()) });
+    }
+
+    /// Reserves a L4 table entry with the given name.
+    pub fn reserve_l4<R: Rng>(&mut self, r: &mut R, name: &'static str) -> Option<PageTableIndex> {
+        return self
+            .fulfill_and_commit(
+                r,
+                RegionRequest {
+                    name,
+                    size: Large::SIZE * arch::ENTRY_COUNT as u64,
+                    alignment: unsafe {
+                        Alignment::new_unchecked(Large::SIZE as usize * arch::ENTRY_COUNT)
+                    },
+                },
+            )
+            .map(|v| v.range.start().l4_index());
+    }
+
+    /// Frees a region allocated with this region manager.
+    pub fn free_region(&mut self, start_address: VirtAddr) -> Result<MemoryRegion, MemError> {
+        match self
+            .backing
+            .binary_search_by_key(&start_address, |r| r.range.start())
+        {
+            Ok(idx) => Ok(self.backing.remove(idx)),
+            Err(_) => mem_err!(Err UnmanagedVirtual(start_address)),
+        }
     }
 }

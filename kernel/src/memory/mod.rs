@@ -161,16 +161,7 @@ unsafe fn init_tmm() -> Result<PageTableIndex, ContextualizedError> {
     regions.commit(MemoryRegion::new(kernel_range(), "kernel"));
 
     memory_map::init_with_manager(&mut regions, &mut cake::securand::SecuRng);
-    unsafe {
-        tmm::bootstrap_offset_recursive(
-            memory_map::get_recursive_local().range.start().l4_index(),
-            hhdm,
-        )
-        .unwrap()
-    };
-
-    let (recursive_idx, _, _, _) =
-        accessor::dissolve_address(memory_map::get_recursive_local().range.start());
+    let recursive_idx = unsafe { tmm::bootstrap_offset_in(hhdm, &mut regions).unwrap() };
 
     let init = InitConfig {
         recursive_idx,
@@ -220,12 +211,6 @@ memory_map! {
         /// Area of memory that is shared between all cores.
        SHM = {
             name: "SHared Memory",
-            size: 1 L4,
-            align: 1 L4,
-        },
-        /// The recursive slot for the current address space.
-        RECURSIVE_LOCAL = {
-            name: "local recursive idx",
             size: 1 L4,
             align: 1 L4,
         },

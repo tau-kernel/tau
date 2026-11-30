@@ -22,8 +22,9 @@ use core::{
 
 extern crate alloc;
 
+use alloc::alloc::Allocator;
 use bitflags::bitflags;
-use cake::limine::memory_map;
+use cake::{limine::memory_map, securand::SecuRng};
 
 #[doc(hidden)]
 pub use pastey as _pastey;
@@ -38,6 +39,7 @@ use crate::{
         PageTable, PageTableEntry, PageTableIndex, PhysAddr, VirtAddr, asm, limine::LimineEntry,
         operation::OperationAllSizes, primitives::MemoryRange,
     },
+    region::RegionManager,
 };
 
 #[cfg(not(feature = "x86_64"))]
@@ -146,14 +148,17 @@ pub unsafe fn init(init_config: InitConfig) -> Result<(), ContextualizedError> {
 }
 
 /// Sets the given index in the root table as a recursive index.
-pub unsafe fn bootstrap_offset_recursive(
-    idx: PageTableIndex,
+pub unsafe fn bootstrap_offset_in<A: Allocator + Clone>(
     hhdm: VirtAddr,
-) -> Result<(), MemError> {
+    rm: &mut RegionManager<A>,
+) -> Result<PageTableIndex, MemError> {
     let l4_frame = arch::pml4_phys();
     let l4 = l4_frame
         .translate_offset(hhdm)
         .ok_or(MemError::InvalidOperation)?;
+    let idx = rm
+        .reserve_l4(&mut SecuRng, "tmm::bootstrap_recursive")
+        .ok_or(mem_err!(OutOfMemory))?;
     let l4 = unsafe { &mut *l4.as_mut_ptr::<PageTable>() };
     let entry_value = l4.read_entry(idx);
     if entry_value.is_present() {
@@ -164,7 +169,7 @@ pub unsafe fn bootstrap_offset_recursive(
         l4.set_entry(idx, PageTableEntry::new(l4_frame, MapFlags::WRITABLE));
     }
 
-    Ok(())
+    Ok(idx)
 }
 
 /// A source of physical memory for mapping virtual addresses.
@@ -524,7 +529,7 @@ macro_rules! mem_err {
     };
 
     (Err $variant:ident $(($($pattern:tt)*))?) => {
-        Err($crate::MemError::$variant$($($pattern)*)?)
+        Err($crate::MemError::$variant$(($($pattern)*))?)
     };
 
     (Err $variant:ident :: $($rest:tt)+) => {

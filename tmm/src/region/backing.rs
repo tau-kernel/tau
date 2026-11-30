@@ -58,6 +58,14 @@ impl<const INLINE_CAP: usize, A: Allocator> RegionBacking<INLINE_CAP, A> {
             Self::Vector(memory_regions) => memory_regions.insert(index, element),
         }
     }
+
+    /// Pops the given element out of the array.
+    pub fn remove(&mut self, index: usize) -> MemoryRegion {
+        match self {
+            Self::Inline(av, _) => return av.remove(index),
+            Self::Vector(memory_regions) => memory_regions.remove(index),
+        }
+    }
 }
 
 impl<const INLINE_CAP: usize, A: Allocator> Deref for RegionBacking<INLINE_CAP, A> {
