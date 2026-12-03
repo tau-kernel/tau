@@ -10,8 +10,7 @@
 #![feature(derive_const)]
 #![feature(impl_restriction)]
 #![feature(mut_restriction)]
-#![feature(min_adt_const_params)]
-#![feature(allocator_api)]
+#![feature(allocator_ext)]
 
 use core::{
     alloc::Layout,

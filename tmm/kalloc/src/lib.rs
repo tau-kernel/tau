@@ -2,7 +2,7 @@
 #![cfg_attr(not(test), no_std)]
 #![feature(mut_restriction)]
 #![feature(impl_restriction)]
-#![feature(allocator_api)]
+#![feature(allocator_ext)]
 #![feature(gen_blocks)]
 
 use core::{

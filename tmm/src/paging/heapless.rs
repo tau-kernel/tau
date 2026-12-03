@@ -4,7 +4,7 @@
 
 use core::alloc::Layout;
 
-use alloc::alloc::Allocator;
+use alloc::alloc::{Allocator, AllocatorNightly};
 use cake::log::error;
 
 use crate::{
@@ -147,6 +147,8 @@ unsafe impl Allocator for HeaplessAllocator {
         self.reallocate_fallback(ptr, old_layout, new_layout)
     }
 }
+
+impl AllocatorNightly for HeaplessAllocator {}
 
 fn create_page_layout(layout: Layout) -> Layout {
     let size_pages = align!(up, layout.size(), crate::arch::L1_PAGE_SIZE as usize);

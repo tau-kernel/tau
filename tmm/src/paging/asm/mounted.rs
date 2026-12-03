@@ -5,8 +5,8 @@ use cake::log::error;
 use crate::{
     MapFlags, MemError,
     paging::{
-        AddressExt, FragmentManager, FragmentSize, Frame, Large, MemoryFragment, MemoryRange, Page,
-        PageTable, PageTableEntry, Small, VirtAddr,
+        Address, AddressExt, FragmentManager, FragmentSize, Frame, Large, MemoryFragment,
+        MemoryRange, Page, PageTable, PageTableEntry, Small, VirtAddr,
         accessor::{self, PagetableAccessor},
         asm::{self, AddressSpace},
         map::{Flush, MemoryMapper, SizedMemoryMapper},
@@ -32,6 +32,7 @@ impl MountedAddressSpace {
         todo!()
     }
 
+    /// Copies `src_range` from the current address space into `dest_range` if present, otherwise it identity maps the source.
     pub fn copy_mappings_from_base(
         &mut self,
         src_range: MemoryRange<VirtAddr>,
@@ -43,6 +44,9 @@ impl MountedAddressSpace {
         accessor::copy_mappings(&*mapper_lock, &mut self.table, src_range, dest_range)
     }
 
+    /// Loads the current mounted address space, calling `target` with the stack base set to `new_stack_base`.
+    ///
+    /// Keep in mind that the stack on effectively all platforms grows down, so the base is the end of the stack.
     pub unsafe fn load(
         self,
         new_stack_base: VirtAddr,
@@ -51,9 +55,23 @@ impl MountedAddressSpace {
         let mut drop = ManuallyDrop::new(self);
         let ads = unsafe { load(&mut drop) }?;
 
+        let pml4 = ads.l4_table_frame.start_address().as_u64();
+
         let _ = unsafe { asm::set_active(ads)? };
 
-        todo!()
+        unsafe {
+            core::arch::asm! {
+                "mov cr3, {pml4}",          // load cr3
+                "mov rsp, {stack_base}",         // update stack
+                "xor rbp, rbp",         // clear rbp to avoid issues with stack unwinding
+                "push 0",               // push a dummy return address to align the stack
+                "jmp {exitpoint}",      // jump to exitpoint
+                exitpoint = in(reg) target,
+                pml4 = in(reg) pml4, // cr3
+                stack_base = in(reg) new_stack_base.as_u64(),         // new stack top
+                options(noreturn)
+            }
+        }
     }
 }
 
