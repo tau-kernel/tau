@@ -38,46 +38,22 @@ static PHYSICAL_MEMORY_MANAGER: OnceMutex<PhysicalMemoryManager> = OnceMutex::un
 
 pub(crate) struct AddressSpace {
     pub(crate) mapper: LocalMemoryMapper<RecursivePageTable<'static>>,
-    pub mut(crate) l4_table_frame: Frame<Small>,
-    pub mut(crate) l4_table: Page<Small>,
     pub mut(crate) scratch_page: Page<Large>,
 }
 
 impl AddressSpace {
     pub(crate) unsafe fn bootstrap(
-        l4_table_frame: Frame<Small>,
         scratch_page: Page<Large>,
         recursive_idx: PageTableIndex,
     ) -> Self {
-        let l4_table = accessor::splat(recursive_idx);
         Self {
             mapper: LocalMemoryMapper::new(unsafe { RecursivePageTable::current(recursive_idx) }),
-            l4_table_frame,
-            scratch_page,
-            l4_table,
-        }
-    }
-
-    pub(crate) fn without_vmm(
-        mapper: RecursivePageTable<'static>,
-        l4_table_frame: Frame<Small>,
-        scratch_page: Page<Large>,
-    ) -> Self {
-        let l4_table = mapper.p4().as_page();
-        Self {
-            mapper: LocalMemoryMapper::new(mapper),
-            l4_table_frame,
-            l4_table,
             scratch_page,
         }
     }
 
-    pub(crate) fn mapper(&self) -> Option<MapperMut<'_, RecursivePageTable<'static>>> {
-        if self.l4_table_frame == arch::pml4_phys() {
-            Some(self.mapper.get_mapper())
-        } else {
-            None
-        }
+    pub(crate) fn mapper(&self) -> MapperMut<'_, RecursivePageTable<'static>> {
+        self.mapper.get_mapper()
     }
 }
 
@@ -161,7 +137,7 @@ where
     let dst = {
         let active_as = active();
         let dst = unsafe { transmute::<Page<Large>, Page<S>>(active_as.scratch_page) };
-        let mut mapper = active_as.mapper().ok_or(MemError::Uninit("mapper"))?;
+        let mut mapper = active_as.mapper();
         let mut pmm = pmm();
 
         mapper
@@ -173,7 +149,7 @@ where
     let res = f(dst);
 
     let active_as = active();
-    let mut mapper = active_as.mapper().ok_or(MemError::Uninit("mapper"))?;
+    let mut mapper = active_as.mapper();
     unsafe {
         mapper
             .unmap_primitive(dst)

@@ -52,7 +52,7 @@ pub(crate) unsafe fn init_unchecked(
     // Initialize the mapper and set it as the active mapper for the system.
     // This is necessary to perform any virtual memory operations, including mapping the scratch space.
     let bootstrap_table =
-        unsafe { AddressSpace::bootstrap(cr3, config.zero_page, config.recursive_idx) };
+        unsafe { AddressSpace::bootstrap(config.zero_page, config.recursive_idx) };
     unsafe { asm::set_active(bootstrap_table) }
         .with_ctx("failed to set active table")?
         .unwrap();

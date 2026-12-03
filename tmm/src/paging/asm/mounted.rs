@@ -52,9 +52,9 @@ impl MountedAddressSpace {
         target: extern "C" fn() -> !,
     ) -> Result<!, MemError> {
         let mut drop = ManuallyDrop::new(self);
-        let ads = unsafe { load(&mut drop) }?;
+        let pml4 = drop.l4_table_frame.start_address().as_u64();
 
-        let pml4 = ads.l4_table_frame.start_address().as_u64();
+        let ads = unsafe { load(&mut drop) }?;
 
         let _ = unsafe { asm::set_active(ads)? };
 

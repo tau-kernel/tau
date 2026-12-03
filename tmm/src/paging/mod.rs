@@ -95,7 +95,7 @@ where
     );
 
     let active_as = asm::active();
-    let mut mapper = active_as.mapper().unwrap();
+    let mut mapper = active_as.mapper();
 
     mapper.map_primitive(dst, src, flags, parent_table_flags, frame_allocator)
 }
@@ -115,7 +115,7 @@ where
     trace!("Unmapping page {:?}", dst);
 
     let active_as = asm::active();
-    let mut mapper = active_as.mapper().unwrap();
+    let mut mapper = active_as.mapper();
 
     unsafe { mapper.unmap_primitive(dst) }
 }
@@ -139,7 +139,7 @@ where
     );
 
     let active_as = asm::active();
-    let mut mapper = active_as.mapper().unwrap();
+    let mut mapper = active_as.mapper();
 
     unsafe { mapper.map_from(range, flags, parent_table_flags, provider, operation) }
 }
