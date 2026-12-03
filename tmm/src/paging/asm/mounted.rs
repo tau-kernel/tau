@@ -1,4 +1,4 @@
-use core::mem;
+use core::mem::{self, ManuallyDrop};
 
 use cake::log::error;
 
@@ -8,7 +8,7 @@ use crate::{
         AddressExt, FragmentManager, FragmentSize, Frame, Large, MemoryFragment, MemoryRange, Page,
         PageTable, PageTableEntry, Small, VirtAddr,
         accessor::{self, PagetableAccessor},
-        asm::{self, InactiveAddressSpace},
+        asm::{self, AddressSpace},
         map::{Flush, MemoryMapper, SizedMemoryMapper},
         recursive::RecursivePageTable,
     },
@@ -28,30 +28,8 @@ pub struct MountedAddressSpace {
 }
 
 impl MountedAddressSpace {
-    pub(crate) fn try_mount_inactive(
-        mut ias: InactiveAddressSpace,
-    ) -> Result<Self, (crate::paging::MemError, InactiveAddressSpace)> {
-        match unsafe { mount(&mut ias) } {
-            Ok(mas) => {
-                mem::forget(ias);
-                Ok(mas)
-            }
-            Err(e) => Err((e, ias)),
-        }
-    }
-
-    pub fn unmount(mut self) -> Result<InactiveAddressSpace, crate::paging::MemError> {
-        match unsafe { unmount_no_consume(&mut self) } {
-            Ok(ias) => {
-                mem::forget(self);
-                Ok(ias)
-            }
-            Err(e) => Err(e),
-        }
-    }
-
-    pub fn free(mut self) -> Result<(), crate::paging::MemError> {
-        unsafe { cleanup_mapped_address_space(&mut self) }
+    pub fn create() -> Result<Self, MemError> {
+        todo!()
     }
 
     pub fn copy_mappings_from_base(
@@ -63,6 +41,19 @@ impl MountedAddressSpace {
         let mapper_lock = a_as.mapper.lock_inner_mapper();
 
         accessor::copy_mappings(&*mapper_lock, &mut self.table, src_range, dest_range)
+    }
+
+    pub unsafe fn load(
+        self,
+        new_stack_base: VirtAddr,
+        target: extern "C" fn() -> !,
+    ) -> Result<!, MemError> {
+        let mut drop = ManuallyDrop::new(self);
+        let ads = unsafe { load(&mut drop) }?;
+
+        let _ = unsafe { asm::set_active(ads)? };
+
+        todo!()
     }
 }
 
@@ -126,32 +117,10 @@ impl PagetableAccessor for MountedAddressSpace {
     }
 }
 
-pub(super) unsafe fn mount(
-    ias: &mut InactiveAddressSpace,
-) -> Result<MountedAddressSpace, crate::paging::MemError> {
-    let recursive_entry = asm::reserve_recursive_slot()?;
-
-    unsafe {
-        super::init_recursive_mapping(ias.l4_table_frame, recursive_entry, false)?;
-    }
-
-    let pml4_vaddr = accessor::build_vaddress(
-        recursive_entry,
-        recursive_entry,
-        recursive_entry,
-        recursive_entry,
-    );
-    let pml4 = unsafe { &mut *(pml4_vaddr.as_mut_ptr::<PageTable>()) };
-    let table = unsafe { RecursivePageTable::new(pml4, recursive_entry) };
-
-    Ok(MountedAddressSpace {
-        l4_table_frame: ias.l4_table_frame,
-        scratch_page: ias.scratch_page,
-        is_bootstrap: ias.is_bootstrap,
-        table,
-        requested_recursive_index: ias.recursive_index,
-        rem: ias.rem.clone(),
-    })
+pub(super) unsafe fn load(
+    mounted: &mut MountedAddressSpace,
+) -> Result<AddressSpace, crate::paging::MemError> {
+    todo!()
 }
 
 unsafe fn cleanup_mapped_address_space(
@@ -169,50 +138,9 @@ unsafe fn cleanup_mapped_address_space(
         )?;
     }
 
-    // Unmount the address space and instantly forget it to avoid a double free.
-    mem::forget(unsafe { unmount_no_consume(mas)? });
     Ok(())
 }
 
-unsafe fn unmount_no_consume(
-    mas: &mut MountedAddressSpace,
-) -> Result<InactiveAddressSpace, crate::paging::MemError> {
-    let recursive_entry = mas.table.recursive_index();
-    let a_as = asm::active();
-    let mut mapper_lock = a_as.mapper.lock_inner_mapper();
-    let pml4 = mapper_lock.p4_mut();
-    unsafe {
-        pml4.set_entry(recursive_entry, PageTableEntry::empty());
-    }
-    drop(mapper_lock);
-    drop(a_as);
-    match unsafe { asm::release_recursive_slot(recursive_entry) } {
-        Ok(_) => {}
-        Err(e) => return Err(e),
-    }
-
-    // Remove our recursive entry from the L4 table of the mounted address space if it doesn't match the requested recursive index.
-    if recursive_entry != mas.requested_recursive_index {
-        unsafe {
-            asm::map_with_scratch_page(mas.l4_table_frame, MapFlags::WRITABLE, |s| {
-                let l4_table = &mut *s.start_address().as_mut_ptr::<PageTable>();
-                l4_table.set_entry(
-                    mas.requested_recursive_index,
-                    PageTableEntry::new(mas.l4_table_frame, MapFlags::WRITABLE),
-                );
-                l4_table.set_entry(recursive_entry, PageTableEntry::empty());
-            })?
-        };
-    }
-
-    Ok(InactiveAddressSpace {
-        l4_table_frame: mas.l4_table_frame,
-        scratch_page: mas.scratch_page,
-        is_bootstrap: mas.is_bootstrap,
-        recursive_index: mas.requested_recursive_index,
-        rem: mas.rem.clone(),
-    })
-}
 impl Drop for MountedAddressSpace {
     fn drop(&mut self) {
         if let Err(e) = unsafe { cleanup_mapped_address_space(self) } {

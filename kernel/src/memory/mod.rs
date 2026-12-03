@@ -24,8 +24,12 @@ use tmm::{
     err::Contextualize,
     paging::{
         Address, AddressExt, MemoryFragment, MemoryRange, Page, PageTable, PageTableEntry,
-        PageTableIndex, VirtAddr, accessor, asm::InactiveAddressSpace, convert_limine_slice,
-        heapless::HeaplessAllocator, primitives::VirtRange,
+        PageTableIndex, VirtAddr, accessor,
+        asm::MountedAddressSpace,
+        convert_limine_slice,
+        heapless::HeaplessAllocator,
+        map::{GlobalMemoryProvider, MemoryMapper},
+        primitives::VirtRange,
     },
     region::{MemoryRegion, RegionBacking, RegionManager, RegionRequest},
 };
@@ -88,19 +92,11 @@ extern "C" fn exitpoint() -> ! {
     crate::init_stage1()
 }
 
-fn map_kernel(recursive_idx: PageTableIndex) -> Result<!, MemError> {
+fn map_kernel(recursive_idx: PageTableIndex) -> Result<!, ContextualizedError> {
     let kernel_range = kernel_range();
 
-    let new_as = InactiveAddressSpace::new(recursive_idx)?;
-    let mut builder = match new_as.try_mount() {
-        Ok(mounted) => mounted,
-        Err((e, _table)) => {
-            panic!(
-                "Failed to mount new address space for kernel mapping: {:?}",
-                e
-            );
-        }
-    };
+    let mut builder =
+        MountedAddressSpace::create().with_ctx("failed to create mounted address space")?;
 
     info!("reserving {:x} bytes for new stack", STACK_SIZE);
     let new_stack = tmm::reserve_virtual(
@@ -109,46 +105,32 @@ fn map_kernel(recursive_idx: PageTableIndex) -> Result<!, MemError> {
             Alignment::new(STACK_SIZE.next_power_of_two() as usize).unwrap(),
         )
         .unwrap(),
-    )?;
+    )
+    .with_ctx("failed to reserve new stack")?;
 
-    tmm::map(
-        new_stack,
-        MapSource::Anon,
-        MapFlags::WRITABLE,
-        None,
-        &mut (),
-    )?;
+    unsafe {
+        builder
+            .map_from(
+                new_stack,
+                MapFlags::WRITABLE | MapFlags::DEALLOCATE,
+                Some(MapFlags::WRITABLE),
+                &mut GlobalMemoryProvider,
+                &mut (),
+            )
+            .with_ctx("failed to map stack")?
+    };
 
     info!(
         "Copying kernel mappings with kernel range: {:#x?}",
         kernel_range
     );
-    builder.copy_mappings_from_base(kernel_range, None)?;
+    builder
+        .copy_mappings_from_base(kernel_range, None)
+        .with_ctx("failed to copy kernel mappings")?;
     // builder.copy_mappings_from_base(memory_map::get_local_managed().range, None)?;
 
-    let new_as = builder
-        .unmount()
-        .expect("Failed to unmount new address space");
-
-    let l4_paddr = unsafe { tmm::paging::asm::prepare_inactive_space(new_as) }?;
-    info!("Switching address spaces, hold your breath...");
-    trace!(
-        "Switching to new address space with PML4 at physical address: {:#x}",
-        l4_paddr.start_address().as_u64()
-    );
-    unsafe {
-        asm! {
-            "mov cr3, r8",          // load cr3
-            "mov rsp, rcx",         // update stack
-            "xor rbp, rbp",         // clear rbp to avoid issues with stack unwinding
-            "push 0",               // push a dummy return address to align the stack
-            "jmp {exitpoint}",      // jump to exitpoint
-            exitpoint = sym exitpoint,
-            in("r8") l4_paddr.start_address().as_u64(), // cr3
-            in("rcx") new_stack.end().as_u64(),         // new stack top
-            options(noreturn)
-        }
-    }
+    unsafe { builder.load(new_stack.end(), exitpoint) }
+        .with_ctx("failed to load new address space")?;
 }
 
 unsafe fn init_tmm() -> Result<PageTableIndex, ContextualizedError> {

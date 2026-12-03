@@ -8,7 +8,7 @@ use crate::{
     err::Contextualize,
     paging::{
         Address, AddressExt, Frame, PageTable, Small, accessor,
-        asm::{self, AddressSpace, InactiveAddressSpace},
+        asm::{self, AddressSpace},
         map::DataAllocator,
         map_from,
     },

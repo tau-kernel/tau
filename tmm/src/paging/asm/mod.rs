@@ -22,10 +22,8 @@ use crate::{
     },
 };
 
-mod inactive;
 mod mounted;
 
-pub use inactive::InactiveAddressSpace;
 pub use mounted::MountedAddressSpace;
 
 static ADDRESS_SPACE: CoreLocal<RefCell<AddressSpace>, NoDefaultInit> =
@@ -143,43 +141,6 @@ pub(crate) fn reserve_recursive_slot() -> Result<PageTableIndex, MemError> {
 pub(crate) unsafe fn release_recursive_slot(idx: PageTableIndex) -> Result<(), MemError> {
     let aspace = active();
     unsafe { aspace.release_recursive_slot(idx) }
-}
-
-pub(crate) fn activate_inactive_space(
-    space: inactive::InactiveAddressSpace,
-) -> Result<(), MemError> {
-    let l4_frame = unsafe { prepare_inactive_space(space)? };
-    unsafe { arch::set_root_table(l4_frame) };
-    Ok(())
-}
-
-/// Prepares NMM to switch to the given address space, allowing the
-/// caller to load the new pagetable however they want.
-///
-/// # Safety
-///
-/// The caller must ensure that no nmm APIs are called between this call and the returned frame being loaded as the root table.
-pub unsafe fn prepare_inactive_space(
-    space: inactive::InactiveAddressSpace,
-) -> Result<Frame<Small>, MemError> {
-    let new_space = unsafe {
-        AddressSpace::bootstrap(
-            space.l4_table_frame,
-            space.scratch_page,
-            space.recursive_index,
-        )
-    };
-    let l4_frame = new_space.l4_table_frame;
-
-    unsafe { set_active(new_space)? };
-    if space.is_bootstrap {
-        mem::forget(space);
-        return Ok(l4_frame);
-    }
-
-    mem::forget(space);
-
-    Ok(l4_frame)
 }
 
 /// Zeros out the given frame by mapping it to a known V.A. and writing zeros to it.
