@@ -24,7 +24,6 @@ pub struct MountedAddressSpace {
     pub(crate) is_bootstrap: bool,
     pub(crate) table: RecursivePageTable<'static>,
     pub(crate) requested_recursive_index: crate::paging::PageTableIndex,
-    pub(crate) rem: crate::paging::RecursiveEntryManager,
 }
 
 impl MountedAddressSpace {

@@ -15,11 +15,13 @@ use crate::{
     mem_err,
     paging::{
         Address, AddressExt, FragmentSize, Frame, Large, MemoryFragment, Page, PageTable,
-        PageTableEntry, PageTableIndex, RecursiveEntryManager, Small,
+        PageTableEntry, PageTableIndex, Small,
         accessor::{self},
+        heapless::HeaplessAllocator,
         map::{LocalMemoryMapper, MapperMut, SizedMemoryMapper},
         recursive::RecursivePageTable,
     },
+    region::RegionManager,
 };
 
 mod mounted;
@@ -27,6 +29,8 @@ mod mounted;
 pub use mounted::MountedAddressSpace;
 
 static ADDRESS_SPACE: CoreLocal<RefCell<AddressSpace>, NoDefaultInit> =
+    CoreLocal::new(NoDefaultInit);
+static REGION_MANAGER: CoreLocal<RefCell<RegionManager<HeaplessAllocator>>, NoDefaultInit> =
     CoreLocal::new(NoDefaultInit);
 static VIRTUAL_MEMORY_MANAGER: OnceMutex<VirtualMemoryManager<'static>> =
     OnceMutex::uninitialized();
@@ -37,7 +41,6 @@ pub(crate) struct AddressSpace {
     pub mut(crate) l4_table_frame: Frame<Small>,
     pub mut(crate) l4_table: Page<Small>,
     pub mut(crate) scratch_page: Page<Large>,
-    rem: RefCell<RecursiveEntryManager>,
 }
 
 impl AddressSpace {
@@ -52,7 +55,6 @@ impl AddressSpace {
             l4_table_frame,
             scratch_page,
             l4_table,
-            rem: RefCell::new(RecursiveEntryManager::default()),
         }
     }
 
@@ -67,7 +69,6 @@ impl AddressSpace {
             l4_table_frame,
             l4_table,
             scratch_page,
-            rem: RefCell::new(RecursiveEntryManager::default()),
         }
     }
 
@@ -77,18 +78,6 @@ impl AddressSpace {
         } else {
             None
         }
-    }
-
-    pub fn reserve_recursive_slot(&self) -> Result<PageTableIndex, MemError> {
-        let mut rem = self.rem.borrow_mut();
-        rem.reserve()
-            .ok_or(MemError::Other("no recursive slots available"))
-    }
-
-    pub unsafe fn release_recursive_slot(&self, idx: PageTableIndex) -> Result<(), MemError> {
-        let mut rem = self.rem.borrow_mut();
-        unsafe { rem.release(idx) };
-        Ok(())
     }
 }
 
@@ -131,16 +120,6 @@ pub(crate) fn vmm() -> Result<OnceMutexGuard<'static, VirtualMemoryManager<'stat
     VIRTUAL_MEMORY_MANAGER
         .try_get()
         .ok_or(MemError::Uninit("virtual memory manager"))
-}
-
-pub(crate) fn reserve_recursive_slot() -> Result<PageTableIndex, MemError> {
-    let aspace = active();
-    aspace.reserve_recursive_slot()
-}
-
-pub(crate) unsafe fn release_recursive_slot(idx: PageTableIndex) -> Result<(), MemError> {
-    let aspace = active();
-    unsafe { aspace.release_recursive_slot(idx) }
 }
 
 /// Zeros out the given frame by mapping it to a known V.A. and writing zeros to it.

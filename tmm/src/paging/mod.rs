@@ -9,11 +9,8 @@ pub mod map;
 pub mod operation;
 pub mod primitives;
 pub mod recursive;
-mod recursive_entry;
 mod table;
 pub mod translate;
-
-pub(crate) use recursive_entry::RecursiveEntryManager;
 
 pub use table::{PageTable, PageTableEntry};
 
