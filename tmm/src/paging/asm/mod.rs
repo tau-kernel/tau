@@ -24,48 +24,15 @@ use crate::{
     region::RegionManager,
 };
 
+pub(crate) mod ctx;
 mod mounted;
 
 pub use mounted::MountedAddressSpace;
 
-static ADDRESS_SPACE: CoreLocal<RefCell<AddressSpace>, NoDefaultInit> =
-    CoreLocal::new(NoDefaultInit);
-static REGION_MANAGER: CoreLocal<RefCell<RegionManager<HeaplessAllocator>>, NoDefaultInit> =
-    CoreLocal::new(NoDefaultInit);
-static VIRTUAL_MEMORY_MANAGER: OnceMutex<VirtualMemoryManager<'static>> =
-    OnceMutex::uninitialized();
 static PHYSICAL_MEMORY_MANAGER: OnceMutex<PhysicalMemoryManager> = OnceMutex::uninitialized();
 
-pub(crate) struct AddressSpace {
-    pub(crate) mapper: LocalMemoryMapper<RecursivePageTable<'static>>,
-    pub mut(crate) scratch_page: Page<Large>,
-}
-
-impl AddressSpace {
-    pub(crate) unsafe fn bootstrap(
-        scratch_page: Page<Large>,
-        recursive_idx: PageTableIndex,
-    ) -> Self {
-        Self {
-            mapper: LocalMemoryMapper::new(unsafe { RecursivePageTable::current(recursive_idx) }),
-            scratch_page,
-        }
-    }
-
-    pub(crate) fn mapper(&self) -> MapperMut<'_, RecursivePageTable<'static>> {
-        self.mapper.get_mapper()
-    }
-}
-
-pub(crate) unsafe fn set_active(new_space: AddressSpace) -> Result<Option<AddressSpace>, MemError> {
-    let mut new_space = Some(new_space);
-    let ads = ADDRESS_SPACE.get_with_inline(|_cid| RefCell::new(new_space.take().unwrap()));
-
-    if let Some(new_space) = new_space {
-        return Ok(Some(ads.replace(new_space)));
-    }
-
-    Ok(None)
+pub(crate) fn pmm() -> OnceMutexGuard<'static, PhysicalMemoryManager> {
+    PHYSICAL_MEMORY_MANAGER.get()
 }
 
 /// Sets the global physical memory manager. This function should only be called once during system initialization.
@@ -74,28 +41,6 @@ pub(crate) fn set_pmm(pmm: PhysicalMemoryManager) -> bool {
     let mut pmm = Some(pmm);
     PHYSICAL_MEMORY_MANAGER.call_init(|| pmm.take().unwrap());
     pmm.is_none()
-}
-
-pub(crate) fn active() -> Ref<'static, AddressSpace> {
-    ADDRESS_SPACE
-        .get_with_inline(|cid| panic!("Active address space not set for core {}", cid))
-        .borrow()
-}
-
-pub(crate) fn pmm() -> OnceMutexGuard<'static, PhysicalMemoryManager> {
-    PHYSICAL_MEMORY_MANAGER.get()
-}
-
-pub(crate) fn set_vmm(vmm: VirtualMemoryManager<'static>) -> bool {
-    let mut vmm = Some(vmm);
-    VIRTUAL_MEMORY_MANAGER.call_init(|| vmm.take().unwrap());
-    vmm.is_none()
-}
-
-pub(crate) fn vmm() -> Result<OnceMutexGuard<'static, VirtualMemoryManager<'static>>, MemError> {
-    VIRTUAL_MEMORY_MANAGER
-        .try_get()
-        .ok_or(MemError::Uninit("virtual memory manager"))
 }
 
 /// Zeros out the given frame by mapping it to a known V.A. and writing zeros to it.
@@ -135,12 +80,11 @@ where
     RecursivePageTable<'static>: SizedMemoryMapper<S>,
 {
     let dst = {
-        let active_as = active();
-        let dst = unsafe { transmute::<Page<Large>, Page<S>>(active_as.scratch_page) };
-        let mut mapper = active_as.mapper();
+        let mut ctx = ctx::current()?;
+        let dst = unsafe { transmute::<Page<Large>, Page<S>>(ctx.scratch_page) };
         let mut pmm = pmm();
 
-        mapper
+        ctx.mapper
             .map_primitive(dst, src, flags, None, &mut *pmm)?
             .flush();
         dst
@@ -148,10 +92,9 @@ where
 
     let res = f(dst);
 
-    let active_as = active();
-    let mut mapper = active_as.mapper();
+    let mut ctx = ctx::current()?;
     unsafe {
-        mapper
+        ctx.mapper
             .unmap_primitive(dst)
             .expect("failed to unmap just mapped region")
             .flush()
@@ -190,9 +133,8 @@ pub(crate) unsafe fn init_recursive_mapping(
     );
     unsafe {
         init_table(child, recursive_idx, should_zero_child)?;
-        let active_as = active();
-        let mut mapper = active_as.mapper.lock_inner_mapper();
-        let p4 = mapper.p4_mut();
+        let mut ctx = ctx::current()?;
+        let p4 = ctx.mapper.p4_mut();
         let entry = p4.read_entry(recursive_idx);
         if entry.is_present() {
             return mem_err!(Err MalformedPageStructure::AlreadyMapped(entry.addr()));

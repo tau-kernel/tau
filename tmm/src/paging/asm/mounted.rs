@@ -8,7 +8,7 @@ use crate::{
         Address, AddressExt, FragmentManager, FragmentSize, Frame, Large, MemoryFragment,
         MemoryRange, Page, PageTable, PageTableEntry, Small, VirtAddr,
         accessor::{self, PagetableAccessor},
-        asm::{self, AddressSpace},
+        asm::{self, ctx},
         map::{Flush, MemoryMapper, SizedMemoryMapper},
         recursive::RecursivePageTable,
     },
@@ -20,10 +20,7 @@ use crate::{
 /// mapping and unmapping pages within that address space.
 pub struct MountedAddressSpace {
     pub(crate) l4_table_frame: Frame<Small>,
-    pub(crate) scratch_page: Page<Large>,
-    pub(crate) is_bootstrap: bool,
     pub(crate) table: RecursivePageTable<'static>,
-    pub(crate) requested_recursive_index: crate::paging::PageTableIndex,
 }
 
 impl MountedAddressSpace {
@@ -37,10 +34,9 @@ impl MountedAddressSpace {
         src_range: MemoryRange<VirtAddr>,
         dest_range: Option<MemoryRange<VirtAddr>>,
     ) -> Result<(), MemError> {
-        let a_as = asm::active();
-        let mapper_lock = a_as.mapper.lock_inner_mapper();
+        let ctx = ctx::current()?;
 
-        accessor::copy_mappings(&*mapper_lock, &mut self.table, src_range, dest_range)
+        accessor::copy_mappings(&ctx.mapper, &mut self.table, src_range, dest_range)
     }
 
     /// Loads the current mounted address space, calling `target` with the stack base set to `new_stack_base`.
@@ -51,12 +47,11 @@ impl MountedAddressSpace {
         new_stack_base: VirtAddr,
         target: extern "C" fn() -> !,
     ) -> Result<!, MemError> {
-        let mut drop = ManuallyDrop::new(self);
-        let pml4 = drop.l4_table_frame.start_address().as_u64();
+        let md_self = ManuallyDrop::new(self);
+        let pml4 = md_self.l4_table_frame.start_address().as_u64();
 
-        let ads = unsafe { load(&mut drop) }?;
-
-        let _ = unsafe { asm::set_active(ads)? };
+        let mut ctx = ctx::current()?;
+        ctx.mapper = unsafe { RecursivePageTable::current(md_self.table.recursive_index) };
 
         unsafe {
             core::arch::asm! {
@@ -134,22 +129,15 @@ impl PagetableAccessor for MountedAddressSpace {
     }
 }
 
-pub(super) unsafe fn load(
-    mounted: &mut MountedAddressSpace,
-) -> Result<AddressSpace, crate::paging::MemError> {
-    todo!()
-}
-
 unsafe fn cleanup_mapped_address_space(
     mas: &mut MountedAddressSpace,
 ) -> Result<(), crate::paging::MemError> {
-    let a_as = asm::active();
-    let mut mapper_lock = a_as.mapper.lock_inner_mapper();
+    let mut ctx = ctx::current()?;
     let mut pmm = asm::pmm();
     unsafe {
         accessor::cleanup_l3(
             mas.table.recursive_index(),
-            &mut *mapper_lock,
+            &mut ctx.mapper,
             &mut *pmm,
             false,
         )?;

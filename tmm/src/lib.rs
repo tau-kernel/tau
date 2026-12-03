@@ -35,8 +35,11 @@ use crate::{
     err::Contextualize,
     paging::{
         Address, AddressExt, FragmentManager, FragmentSize, Frame, Large, MemoryFragment, Page,
-        PageTable, PageTableEntry, PageTableIndex, PhysAddr, VirtAddr, asm, limine::LimineEntry,
-        operation::OperationAllSizes, primitives::MemoryRange,
+        PageTable, PageTableEntry, PageTableIndex, PhysAddr, VirtAddr,
+        asm::{self, ctx},
+        limine::LimineEntry,
+        operation::OperationAllSizes,
+        primitives::MemoryRange,
     },
     region::RegionManager,
 };
@@ -256,8 +259,12 @@ pub fn reserve_virtual(layout: Layout) -> Result<MemoryRange<VirtAddr>, MemError
         return Err(MemError::OutOfMemory);
     }
 
-    let mut vmm = asm::vmm()?;
-    vmm.allocate(layout).ok_or(MemError::OutOfMemory)
+    let mut ctx = ctx::current()?;
+    ctx.vmm
+        .as_mut()
+        .ok_or(mem_err!(Uninit("vmm")))?
+        .allocate(layout)
+        .ok_or(MemError::OutOfMemory)
 }
 
 /// Frees a virtual address range of the specified size that was previously allocated with `alloc_virtspace`.
@@ -270,9 +277,13 @@ pub unsafe fn release_virtual(
     virt_range: MemoryRange<VirtAddr>,
     layout: Layout,
 ) -> Result<(), MemError> {
-    let mut vmm = asm::vmm()?;
-    // SAFETY: Guaranteed by caller.
-    unsafe { vmm.deallocate(virt_range, layout) };
+    let mut ctx = ctx::current()?;
+    unsafe {
+        ctx.vmm
+            .as_mut()
+            .ok_or(mem_err!(Uninit("vmm")))?
+            .deallocate(virt_range, layout)
+    }
 
     Ok(())
 }

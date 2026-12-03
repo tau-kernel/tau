@@ -8,9 +8,13 @@ use crate::{
     err::Contextualize,
     paging::{
         Address, AddressExt, Frame, PageTable, Small, accessor,
-        asm::{self, AddressSpace},
+        asm::{
+            self,
+            ctx::{self, CoreContext},
+        },
         map::DataAllocator,
         map_from,
+        recursive::RecursivePageTable,
     },
 };
 
@@ -51,11 +55,14 @@ pub(crate) unsafe fn init_unchecked(
 
     // Initialize the mapper and set it as the active mapper for the system.
     // This is necessary to perform any virtual memory operations, including mapping the scratch space.
-    let bootstrap_table =
-        unsafe { AddressSpace::bootstrap(config.zero_page, config.recursive_idx) };
-    unsafe { asm::set_active(bootstrap_table) }
-        .with_ctx("failed to set active table")?
-        .unwrap();
+    let bootstrap_table = unsafe {
+        CoreContext::bootstrap(
+            RecursivePageTable::current(config.recursive_idx),
+            config.zero_page,
+        )
+    };
+
+    unsafe { ctx::init_current(bootstrap_table) };
 
     info!("Found {} bytes of usable memory", walker.usable_memory());
 
@@ -105,7 +112,8 @@ pub(crate) unsafe fn init_unchecked(
     };
     info!("Physical memory manager initialized successfully");
 
-    asm::set_vmm(vmm);
+    let mut ctx = ctx::current().unwrap();
+    ctx.vmm = Some(vmm);
     asm::set_pmm(pmm);
 
     unsafe { crate::did_init() };

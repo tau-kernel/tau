@@ -23,6 +23,7 @@ use crate::{
     MapFlags, MapSource, MemError, MemoryMapping, ProvidedMemoryMapping,
     arch::{Mapper, PageEntryType},
     paging::{
+        asm::ctx,
         fragment::GreedyFragmentMapper,
         map::{
             DataAllocator, Flush, FullProvider, GlobalMemoryProvider, MemoryMapper, PhysLinear,
@@ -94,10 +95,10 @@ where
         src, dst, flags
     );
 
-    let active_as = asm::active();
-    let mut mapper = active_as.mapper();
+    let mut ctx = ctx::current()?;
 
-    mapper.map_primitive(dst, src, flags, parent_table_flags, frame_allocator)
+    ctx.mapper
+        .map_primitive(dst, src, flags, parent_table_flags, frame_allocator)
 }
 
 /// Unmaps a page, returning the frame that was mapped to it before, or an error if the page was not mapped.
@@ -114,10 +115,9 @@ where
 {
     trace!("Unmapping page {:?}", dst);
 
-    let active_as = asm::active();
-    let mut mapper = active_as.mapper();
+    let mut ctx = ctx::current()?;
 
-    unsafe { mapper.unmap_primitive(dst) }
+    unsafe { ctx.mapper.unmap_primitive(dst) }
 }
 
 /// Maps the given memory range in the current address space using the given params.
@@ -138,10 +138,12 @@ where
         flags
     );
 
-    let active_as = asm::active();
-    let mut mapper = active_as.mapper();
+    let mut ctx = ctx::current()?;
 
-    unsafe { mapper.map_from(range, flags, parent_table_flags, provider, operation) }
+    unsafe {
+        ctx.mapper
+            .map_from(range, flags, parent_table_flags, provider, operation)
+    }
 }
 
 pub(crate) unsafe fn map_direct_unchecked(
