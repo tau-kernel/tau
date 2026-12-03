@@ -1,12 +1,12 @@
-use core::mem::{self, ManuallyDrop};
+use core::mem::ManuallyDrop;
 
 use cake::log::error;
 
 use crate::{
     MapFlags, MemError,
     paging::{
-        Address, AddressExt, FragmentManager, FragmentSize, Frame, Large, MemoryFragment,
-        MemoryRange, Page, PageTable, PageTableEntry, Small, VirtAddr,
+        Address, FragmentManager, FragmentSize, Frame, MemoryFragment,
+        MemoryRange, Page, Small, VirtAddr,
         accessor::{self, PagetableAccessor},
         asm::{self, ctx},
         map::{Flush, MemoryMapper, SizedMemoryMapper},

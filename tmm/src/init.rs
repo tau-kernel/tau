@@ -30,7 +30,7 @@ pub(crate) unsafe fn init_unchecked(
         .with_ctx("managed range invalid");
     }
 
-    let cr3: Frame<Small> = pml4_phys();
+    let _cr3: Frame<Small> = pml4_phys();
     let root: &'static mut PageTable = unsafe {
         &mut *(accessor::build_vaddress(
             config.recursive_idx,

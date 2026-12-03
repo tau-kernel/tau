@@ -6,7 +6,7 @@ use bitflags::bitflags;
 
 use crate::{
     MapFlags,
-    paging::{Address, Frame, MemoryFragment, PageTableIndex, Small, VirtAddr},
+    paging::{Address, Frame, PageTableIndex, Small, VirtAddr},
 };
 
 /// The width of virtual addresses in bits for x86_64 architecture.
@@ -117,7 +117,7 @@ pub(crate) const fn canonicalize_virt(addr: u64) -> u64 {
 pub fn pml4_phys() -> Frame<Small> {
     #[cfg(target_arch = "x86_64")]
     {
-        use crate::paging::PhysAddr;
+        use crate::paging::{MemoryFragment, PhysAddr};
 
         let cr3: u64;
         unsafe {
@@ -131,10 +131,13 @@ pub fn pml4_phys() -> Frame<Small> {
     }
 }
 
+#[allow(unused_variables)]
 pub(crate) unsafe fn set_root_table(frame: Frame<Small>) {
     #[cfg(target_arch = "x86_64")]
     {
         unsafe {
+            use crate::paging::MemoryFragment;
+
             core::arch::asm! {
                 "mov cr3, {0}",
                 in(reg) frame.start_address().as_u64(),

@@ -1,10 +1,5 @@
-use std::collections::HashMap;
 
-use proc_macro2::{Span, TokenStream};
-use syn::{
-    braced, parse::Parse, punctuated::Punctuated, spanned::Spanned, token, Expr, ExprStruct, Field,
-    FieldValue, Ident, ItemFn, ItemStatic, ItemStruct, LitStr, Token, Visibility,
-};
+use proc_macro2::TokenStream;
 
 mod codegen;
 mod parse;

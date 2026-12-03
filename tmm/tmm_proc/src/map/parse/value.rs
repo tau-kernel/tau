@@ -1,4 +1,3 @@
-use proc_macro2::Span;
 use quote::ToTokens;
 use syn::{parse::Parse, spanned::Spanned, Ident, LitInt, LitStr, Path};
 

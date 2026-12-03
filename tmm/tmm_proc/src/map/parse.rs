@@ -1,11 +1,8 @@
 use core::fmt::Debug;
-use std::collections::HashMap;
 
-use proc_macro2::Span;
 use syn::{
-    parse::{Parse, Peek},
-    punctuated::Punctuated,
-    Attribute, Ident, LitInt, LitStr, Meta, Path, Token,
+    parse::Parse,
+    punctuated::Punctuated, Token,
 };
 
 mod reader;

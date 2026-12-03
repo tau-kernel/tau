@@ -1,7 +1,5 @@
 use core::{
     alloc::Layout,
-    arch::asm,
-    cell::OnceCell,
     convert::Infallible,
     mem::Alignment,
     ptr::{self},
@@ -12,26 +10,21 @@ use crate::{
     bootloader::{self},
     declare_module,
 };
-use alloc::{alloc::Allocator, boxed::Box};
-use cake::{
-    log::{info, trace},
-    securand::SecuRng,
-};
+use alloc::alloc::Allocator;
+use cake::log::info;
 use kalloc::{GlobalAllocator, HeapConfig};
 use tmm::{
-    ContextualizedError, InitConfig, MapFlags, MapSource, MemError,
-    corelocal::{CoreLocal, DefaultInit, FnInit, default_init},
+    ContextualizedError, MapFlags, MemError,
     err::Contextualize,
     paging::{
-        Address, AddressExt, MemoryFragment, MemoryRange, Page, PageTable, PageTableEntry,
-        PageTableIndex, VirtAddr, accessor,
+        Address, AddressExt, MemoryRange,
+        PageTableIndex, VirtAddr,
         asm::MountedAddressSpace,
-        convert_limine_slice,
         heapless::HeaplessAllocator,
         map::{GlobalMemoryProvider, MemoryMapper},
         primitives::VirtRange,
     },
-    region::{MemoryRegion, RegionBacking, RegionManager, RegionRequest},
+    region::{MemoryRegion, RegionBacking, RegionManager},
 };
 
 /// Enables or disables allocation debugging based on the ALLOC_DEBUG environment variable.
@@ -92,7 +85,7 @@ extern "C" fn exitpoint() -> ! {
     crate::init_stage1()
 }
 
-fn map_kernel(recursive_idx: PageTableIndex) -> Result<!, ContextualizedError> {
+fn map_kernel(_recursive_idx: PageTableIndex) -> Result<!, ContextualizedError> {
     let kernel_range = kernel_range();
 
     let mut builder =

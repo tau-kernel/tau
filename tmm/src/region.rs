@@ -1,7 +1,7 @@
 use core::mem::Alignment;
 
 use alloc::alloc::Allocator;
-use cake::{Rng, log::error, rand::RngExt, securand::SecuRng};
+use cake::{Rng, log::error, rand::RngExt};
 
 use crate::{
     MemError, align, arch, mem_err,

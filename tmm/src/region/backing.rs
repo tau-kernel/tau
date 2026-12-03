@@ -1,9 +1,9 @@
-use core::ops::{Deref, DerefMut, Index};
+use core::ops::{Deref, DerefMut};
 
 use alloc::{alloc::Allocator, vec::Vec};
 use arrayvec::ArrayVec;
 
-use crate::{MapFlags, paging::heapless::HeaplessAllocator, region::MemoryRegion};
+use crate::{paging::heapless::HeaplessAllocator, region::MemoryRegion};
 
 /// The backing for a region manager.
 #[derive(Debug, Clone, PartialEq, Eq)]

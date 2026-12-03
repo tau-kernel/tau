@@ -1,6 +1,5 @@
-use std::sync::Arc;
 
-use crate::map::{parse, Memory, Region, RegionInfo};
+use crate::map::{parse, Memory, Region};
 use proc_macro2::{Span, TokenStream};
 use quote::{format_ident, quote, ToTokens};
 use syn::{Attribute, Ident, LitStr};
@@ -92,7 +91,7 @@ impl<'a, 'b> ToTokens for ManagerInitStmt<'a, 'b> {
         } = &self;
         let request_name = &request.const_name;
         let request_pretty_name = &request.pretty_name;
-        let response_name = &response.name;
+        let _response_name = &response.name;
         // Commits the given memory region to the backing, ensuring that it does not overlap with any existing regions.
         // pub fn commit(&mut self, region: MemoryRegion)
 

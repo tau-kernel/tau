@@ -1,27 +1,19 @@
 //! Address Space Management (ASM) module for nmm.
 
-use core::{
-    cell::{Ref, RefCell},
-    mem::{self, transmute},
-};
+use core::mem::transmute;
 
 use cake::{OnceMutex, OnceMutexGuard, log::trace};
 
 use crate::{
     MapFlags, MemError,
-    arch::{self},
-    bitmap::{PhysicalMemoryManager, VirtualMemoryManager},
-    corelocal::{CoreLocal, NoDefaultInit},
+    bitmap::PhysicalMemoryManager,
     mem_err,
     paging::{
         Address, AddressExt, FragmentSize, Frame, Large, MemoryFragment, Page, PageTable,
         PageTableEntry, PageTableIndex, Small,
-        accessor::{self},
-        heapless::HeaplessAllocator,
-        map::{LocalMemoryMapper, MapperMut, SizedMemoryMapper},
+        map::SizedMemoryMapper,
         recursive::RecursivePageTable,
     },
-    region::RegionManager,
 };
 
 pub(crate) mod ctx;

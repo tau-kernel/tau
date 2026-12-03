@@ -6,7 +6,7 @@ use core::{
 
 use cake::{
     limine::memory_map::EntryType,
-    log::{self, info},
+    log::info,
     trace_disabled,
 };
 

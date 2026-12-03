@@ -2,12 +2,11 @@ use core::cell::{RefCell, RefMut};
 
 use crate::{
     MemError,
-    arch::Mapper,
     bitmap::VirtualMemoryManager,
     corelocal::{CoreLocal, NoDefaultInit},
     mem_err,
     paging::{
-        Large, Page, heapless::HeaplessAllocator, map::LocalMemoryMapper,
+        Large, Page, heapless::HeaplessAllocator,
         recursive::RecursivePageTable,
     },
     region::RegionManager,
