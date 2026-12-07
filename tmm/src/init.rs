@@ -1,44 +1,35 @@
 use cake::log::{debug, info};
 
 use crate::{
-    ContextualizedError, InitConfig, MapFlags, MemError, align,
+    ContextualizedError, MapFlags, MemError, align,
     arch::{self, L1_PAGE_SIZE, pml4_phys},
     bitmap::{BitmapBacking, PhysicalMemoryManager, VirtualMemoryManager},
     entry_walker::EntryWalker,
     err::Contextualize,
     paging::{
-        Address, AddressExt, Frame, PageTable, Small, accessor,
+        Address, AddressExt, Frame, MemoryFragment, PageTable, PageTableIndex, Small, accessor,
         asm::{
             self,
             ctx::{self, CoreContext},
         },
+        heapless::HeaplessAllocator,
         map::DataAllocator,
         map_from,
         recursive::RecursivePageTable,
     },
+    region::RegionManager,
 };
 
 pub(crate) unsafe fn init_unchecked(
-    mut walker: EntryWalker<'static>,
-    config: InitConfig,
+    mut walker: EntryWalker,
+    region_manager: RegionManager<HeaplessAllocator>,
+    recursive_idx: PageTableIndex,
 ) -> Result<(), ContextualizedError> {
-    if config.managed_range.size() < arch::L1_PAGE_SIZE * 16 {
-        return Err(MemError::ScratchSpaceTooSmall {
-            provided: config.managed_range.size() as u64,
-            required: arch::L1_PAGE_SIZE as u64 * 16,
-        })
-        .with_ctx("managed range invalid");
-    }
-
     let _cr3: Frame<Small> = pml4_phys();
     let root: &'static mut PageTable = unsafe {
-        &mut *(accessor::build_vaddress(
-            config.recursive_idx,
-            config.recursive_idx,
-            config.recursive_idx,
-            config.recursive_idx,
-        )
-        .as_mut_ptr::<PageTable>())
+        &mut *(accessor::splat(recursive_idx)
+            .start_address()
+            .as_mut_ptr::<PageTable>())
     };
 
     for (i, entry) in root.entries().chunks_exact(4).enumerate() {
@@ -55,12 +46,8 @@ pub(crate) unsafe fn init_unchecked(
 
     // Initialize the mapper and set it as the active mapper for the system.
     // This is necessary to perform any virtual memory operations, including mapping the scratch space.
-    let bootstrap_table = unsafe {
-        CoreContext::bootstrap(
-            RecursivePageTable::current(config.recursive_idx),
-            config.zero_page,
-        )
-    };
+    let bootstrap_table =
+        unsafe { CoreContext::bootstrap(RecursivePageTable::current(recursive_idx), todo!()) };
 
     unsafe { ctx::init_current(bootstrap_table) };
 

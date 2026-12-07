@@ -31,16 +31,17 @@ pub use pastey as _pastey;
 pub use tmm_proc::memory_map;
 
 use crate::{
-    entry_walker::{EntrySource, EntryWalker},
+    entry_walker::EntryWalker,
     err::Contextualize,
     paging::{
         Address, AddressExt, FragmentManager, FragmentSize, Frame, Large, MemoryFragment, Page,
         PageTable, PageTableEntry, PageTableIndex, PhysAddr, VirtAddr,
         asm::{self, ctx},
-        limine::LimineEntry,
+        heapless::HeaplessAllocator,
         operation::OperationAllSizes,
         primitives::MemoryRange,
     },
+    phys_map::PhysMemMap,
     region::RegionManager,
 };
 
@@ -54,78 +55,16 @@ pub mod entry_walker;
 pub mod err;
 mod init;
 pub mod paging;
+pub mod phys_map;
 pub mod region;
 
 pub use err::{ContextualizedError, MemError};
 /// The minimum size of the managed range required for the memory manager to function correctly.
 pub const MIN_MANAGED_RANGE_SIZE: u64 = arch::L3_PAGE_SIZE + arch::L2_PAGE_SIZE;
 
-/// The configuration for initializing the memory manager.
-#[derive(Clone)]
-pub struct InitConfig {
-    /// The recursive index used for the recursive page table mapping. This index is used to access the page tables in a
-    /// recursive manner, allowing for efficient management of virtual memory.
-    pub recursive_idx: PageTableIndex,
-    /// A range of virtual memory that the memory manager will manage. This is used for virtual address allocation.
-    /// This range is used for virtual address allocation (e.g., for `alloc_virtspace`) and physical memory mapping (e.g., for `alloc_paged`),
-    /// as well as internal memory management state.
-    pub managed_range: MemoryRange<VirtAddr>,
-    /// A page that is reserved for zeroing out frames before they are returned to the caller (if requested).
-    pub zero_page: Page<Large>,
-    /// The physical memory map of the system, typically provided by the bootloader.
-    ///
-    pub memory_map: &'static [LimineEntry],
-}
-
 /// The maximum number of memory map entries that can be handled by the memory manager.
 // TODO: tweak CAP based on real systems
 pub const MEMORY_MAP_CAPACITY: usize = 32;
-
-impl Debug for InitConfig {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("InitConfig")
-            .field("recursive_idx", &self.recursive_idx)
-            .field("managed_range", &self.managed_range)
-            .field("zero_page", &self.zero_page)
-            .finish()
-    }
-}
-
-impl InitConfig {
-    /// Creates a new `InitConfig`, taking space out of the managed range for the scratch page.
-    ///
-    /// This means the managed range must be at least `arch::L3_PAGE_SIZE` bytes in size, and the scratch page will be the first page in the managed range.
-    pub fn find_scratch_page(
-        recursive_idx: PageTableIndex,
-        managed_range: MemoryRange<VirtAddr>,
-        memory_map: &'static [memory_map::Entry],
-    ) -> Result<Self, MemError> {
-        if managed_range.size() < arch::L3_PAGE_SIZE {
-            return Err(MemError::scratch_space_too_small(managed_range.size()));
-        }
-
-        let managed_aligned = managed_range
-            .align_up_to::<Large>()
-            .ok_or_else(|| MemError::scratch_space_too_small(managed_range.size()))?;
-
-        if managed_aligned.start() + arch::L3_PAGE_SIZE > managed_range.end() {
-            return Err(MemError::scratch_space_too_small(managed_range.size()));
-        }
-
-        let zero_page = Page::<Large>::from_start_address(managed_aligned.start()).unwrap();
-        let managed_range = MemoryRange::new(
-            managed_aligned.start() + arch::L3_PAGE_SIZE,
-            managed_aligned.end(),
-        );
-
-        Ok(Self {
-            recursive_idx,
-            managed_range,
-            zero_page,
-            memory_map: unsafe { mem::transmute(memory_map) },
-        })
-    }
-}
 
 /// Initializes the memory manager.
 ///
@@ -139,12 +78,16 @@ impl InitConfig {
 /// - `managed_range` is a tuple containing the starting virtual address and size of a range of virtual memory manager will manage.
 ///   This range is used for virtual address allocation (e.g., for `alloc_virtspace`) and physical memory mapping (e.g., for `alloc_paged`),
 ///   as well as internal memory management state.
-pub unsafe fn init(init_config: InitConfig) -> Result<(), ContextualizedError> {
+pub unsafe fn init(
+    memory_map: PhysMemMap,
+    region_manager: RegionManager<HeaplessAllocator>,
+    recursive_idx: PageTableIndex,
+) -> Result<(), ContextualizedError> {
     unsafe {
         init::init_unchecked(
-            EntryWalker::new(EntrySource::Borrowed(init_config.memory_map))
-                .with_ctx("failed to create entry walker")?,
-            init_config,
+            EntryWalker::new(memory_map).with_ctx("failed to create entry walker")?,
+            region_manager,
+            recursive_idx,
         )
     }
 }

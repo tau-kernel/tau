@@ -4,11 +4,7 @@ use core::{
     mem::{Alignment, MaybeUninit},
 };
 
-use cake::{
-    limine::memory_map::EntryType,
-    log::info,
-    trace_disabled,
-};
+use cake::{limine::memory_map::EntryType, log::info, trace_disabled};
 
 use crate::{
     ContextualizedError, MapFlags, MemError, align,
@@ -27,6 +23,7 @@ use crate::{
         map_from,
         primitives::{FrameClass, MemoryRange},
     },
+    phys_map::{PhysMemEntry, PhysMemType},
 };
 
 /// A physical memory manager that uses bitmaps to track the allocation of physical frames.
@@ -44,7 +41,7 @@ impl PhysicalMemoryManager {
         let entries = entry_walker.entries.clone();
         let n_avail = entries
             .iter()
-            .filter(|e| e.entry_type == EntryType::USABLE)
+            .filter(|e| e.ty == PhysMemType::Usable)
             .count();
 
         let slice_layout = Layout::array::<BitmapEntry>(n_avail).unwrap();
@@ -69,14 +66,11 @@ impl PhysicalMemoryManager {
             )
         };
 
-        let mut bitmap_iter = entries.iter().filter(|e| e.entry_type == EntryType::USABLE);
+        let mut bitmap_iter = entries.iter().filter(|e| e.ty == PhysMemType::Usable);
         for i in 0..n_avail {
             let entry = bitmap_iter.next().unwrap();
-            bitmaps[i] = MaybeUninit::new(Self::allocate_bitmap(
-                MemoryRange::new_len(PhysAddr::new(entry.base), entry.length),
-                &mut entry_walker,
-                vmm,
-            )?);
+            bitmaps[i] =
+                MaybeUninit::new(Self::allocate_bitmap(entry.range, &mut entry_walker, vmm)?);
         }
 
         let bitmaps = unsafe { core::mem::transmute::<_, &mut [BitmapEntry]>(bitmaps) };
@@ -98,7 +92,8 @@ impl PhysicalMemoryManager {
         for used in entry_walker.used_regions() {
             info!(
                 "Marking used region as allocated: start={:#x}, size={} bytes",
-                used.base, used.length
+                used.start().as_u64(),
+                used.size()
             );
 
             // Since bitmaps get rounded to fulfill nicer alignments, the used region may not be managed.

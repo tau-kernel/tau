@@ -4,7 +4,6 @@ pub mod asm;
 mod fragment;
 pub mod heapless;
 pub mod index;
-pub(crate) mod limine;
 pub mod map;
 pub mod operation;
 pub mod primitives;
@@ -16,8 +15,6 @@ pub use table::{PageTable, PageTableEntry};
 
 use cake::log::trace;
 pub use index::PageTableIndex;
-
-pub use limine::convert_limine_slice;
 
 use crate::{
     MapFlags, MapSource, MemError, MemoryMapping, ProvidedMemoryMapping,

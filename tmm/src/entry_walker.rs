@@ -6,143 +6,47 @@ use arrayvec::ArrayVec;
 use cake::limine::memory_map::EntryType;
 use cake::log::error;
 
-use crate::paging::limine::LimineEntry;
-use crate::paging::primitives::FrameClass;
+use crate::paging::primitives::{FrameClass, PhysRange};
 use crate::paging::{
     Address, FragmentManager, FragmentSize, Frame, FullManager, MemoryFragment, MemoryRange,
     PhysAddr,
 };
+use crate::phys_map::{PhysMemMap, PhysMemType};
 use crate::{MemError, align};
 
 const MAX_FRAGMENTS: usize = 0x40;
 
 /// A helper struct for iterating over memory map entries and calculating the total usable memory.
 #[derive(Debug)]
-pub struct EntryWalker<'a> {
+pub struct EntryWalker {
     /// The underlying entries provided from Limine
-    pub entries: EntrySource<'a>,
-    current: MemoryRegion,
+    pub entries: PhysMemMap,
+    current: PhysRange,
     current_idx: usize,
-    fragments: ArrayVec<MemoryRegion, MAX_FRAGMENTS>,
+    fragments: ArrayVec<PhysRange, MAX_FRAGMENTS>,
 }
 
-/// A struct representing a region of memory with a base address and length.
-///
-/// This is in a different format than MemoryRegion due to how Limine returns memory map entries.
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[repr(C)]
-pub struct MemoryRegion {
-    /// The base address of the memory region.
-    pub base: u64,
-    /// The length of the memory region in bytes.
-    pub length: u64,
-}
-
-impl MemoryRegion {
-    #[inline]
-    fn align_for_with_offset<S: FragmentSize>(&self) -> Option<(PhysAddr, u64)> {
-        let aligned_base = align!(up, self.base, S::SIZE);
-        let offset = aligned_base - self.base;
-        if self.length >= S::SIZE + offset {
-            Some((PhysAddr::new(aligned_base), offset))
-        } else {
-            None
-        }
-    }
-}
-
-impl From<MemoryRegion> for MemoryRange<PhysAddr> {
-    fn from(region: MemoryRegion) -> Self {
-        MemoryRange::new_len(PhysAddr::new(region.base), region.length)
-    }
-}
-
-impl From<LimineEntry> for MemoryRegion {
-    fn from(entry: LimineEntry) -> Self {
-        // SAFETY: ExtraEntry has the same memory layout as the first 2 fields of Entry, so we can transmute it without any issues.
-        // We only need the base and length fields for the extra entries, since the entry type is not relevant for them.
-        unsafe { mem::transmute_copy(&entry) }
-    }
-}
-
-impl Debug for MemoryRegion {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("ExtraEntry")
-            .field("base", &format_args!("{:#x}", self.base))
-            .field("length", &format_args!("{:#x}", self.length))
-            .finish()
-    }
-}
-
-/// A wrapper around a slice of Limine memory map entries that can either be borrowed or owned.
-#[derive(Clone)]
-pub enum EntrySource<'a> {
-    /// A borrowed slice of Limine memory map entries.
-    Borrowed(&'a [LimineEntry]),
-    /// An owned vector of Limine memory map entries.
-    Owned(ArrayVec<LimineEntry, 32>),
-}
-
-impl<'a> Debug for EntrySource<'a> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            EntrySource::Borrowed(entries) => f
-                .debug_tuple("EntrySource::Borrowed")
-                .field(&format_args!("{:?}", entries))
-                .finish(),
-            EntrySource::Owned(entries) => f
-                .debug_tuple("EntrySource::Owned")
-                .field(&format_args!("{:?}", entries))
-                .finish(),
-        }
-    }
-}
-
-impl<'a> From<&'a [LimineEntry]> for EntrySource<'a> {
-    fn from(entries: &'a [LimineEntry]) -> Self {
-        EntrySource::Borrowed(entries)
-    }
-}
-
-impl<'a> ops::Deref for EntrySource<'a> {
-    type Target = [LimineEntry];
-
-    fn deref(&self) -> &Self::Target {
-        match self {
-            EntrySource::Borrowed(entries) => entries,
-            EntrySource::Owned(entries) => entries.as_slice(),
-        }
-    }
-}
-
-impl<'a> EntryWalker<'a> {
+impl EntryWalker {
     /// Creates a new `EntryWalker` with the given slice of memory map entries.
     ///
     /// # Safety
     ///
     /// The caller must ensure that the provided memory map entries are valid and that the layout described by the entries remains valid for the lifetime of the `EntryWalker`.
-    pub unsafe fn new(memory_map: EntrySource<'a>) -> Result<Self, MemError> {
-        let entries = unsafe {
-            slice::from_raw_parts(memory_map.as_ptr() as *const LimineEntry, memory_map.len())
-        };
-
-        let (current_idx, current) = entries
+    pub unsafe fn new(memory_map: PhysMemMap) -> Result<Self, MemError> {
+        let (current_idx, current) = memory_map
             .iter()
             .enumerate()
-            .find(|e| e.1.entry_type == EntryType::USABLE)
+            .find(|(i, e)| e.ty == PhysMemType::Usable)
             .ok_or(MemError::OutOfMemory)?;
+
+        let current = *current;
 
         Ok(Self {
             entries: memory_map,
-            current: MemoryRegion::from(*current),
+            current: current.range,
             current_idx,
             fragments: ArrayVec::new(),
         })
-    }
-
-    /// Creates a new `EntryWalker` with the given slice of Limine memory map entries.
-    pub(crate) unsafe fn from_limine_entries(entries: &'a [LimineEntry]) -> Result<Self, MemError> {
-        unsafe { Self::new(EntrySource::Borrowed(entries)) }
     }
 
     /// Returns the amount of usable memory in bytes.
@@ -150,16 +54,18 @@ impl<'a> EntryWalker<'a> {
         let mut total = 0;
         for entry in &*self.entries {
             if matches!(
-                entry.entry_type,
-                EntryType::USABLE | EntryType::BOOTLOADER_RECLAIMABLE | EntryType::ACPI_RECLAIMABLE
+                entry.ty,
+                PhysMemType::Usable
+                    | PhysMemType::BootloaderReclaimable
+                    | PhysMemType::AcpiReclaimable
             ) {
-                total += entry.length;
+                total += entry.range.size()
             }
         }
         total
     }
 
-    fn current_region(&self) -> Result<MemoryRegion, MemError> {
+    fn current_region(&self) -> Result<PhysRange, MemError> {
         if self.current_idx >= self.entries.len() {
             return Err(MemError::OutOfMemory);
         }
@@ -167,16 +73,21 @@ impl<'a> EntryWalker<'a> {
         Ok(self.current)
     }
 
-    fn advance_region(&mut self) -> Result<MemoryRegion, MemError> {
-        if self.current.length != 0 {
-            self.fragments.push(self.current);
-            self.fragments.sort_unstable_by_key(|r| r.length);
+    fn advance_region(&mut self) -> Result<PhysRange, MemError> {
+        if self.current.size() != 0 {
+            let idx = self
+                .fragments
+                .binary_search_by_key(&self.current.start(), |v| v.start());
+            match idx {
+                Ok(_) => unreachable!("regions should never overlap"),
+                Err(idx) => self.fragments.insert(idx, self.current),
+            }
         }
         self.current_idx += 1;
         while self.current_idx < self.entries.len() {
             let entry = self.entries[self.current_idx];
-            if entry.entry_type == EntryType::USABLE {
-                self.current = MemoryRegion::from(entry);
+            if entry.ty == PhysMemType::Usable {
+                self.current = entry.range;
                 return Ok(self.current);
             }
             self.current_idx += 1;
@@ -190,25 +101,26 @@ impl<'a> EntryWalker<'a> {
             return None;
         }
 
-        if self.fragments.last().unwrap().length < S::SIZE {
+        if self.fragments.last().unwrap().size() < S::SIZE {
             return None;
         }
 
         for i in 0..self.fragments.len() {
             let fragment = self.fragments[i];
-            let (aligned_base, offset) = match fragment.align_for_with_offset::<S>() {
-                Some(aligned) => aligned,
+            let (aligned_base, offset) = match fragment.align_up_to::<S>() {
+                Some(aligned) => (
+                    aligned.start(),
+                    (aligned.start() - fragment.start()).as_u64(),
+                ),
                 None => continue,
             };
             let new_base = aligned_base + S::SIZE;
-            let new_length = fragment.length - S::SIZE - offset;
+            let new_length = fragment.size() - S::SIZE - offset;
+
             if new_length == 0 {
                 self.fragments.remove(i);
             } else {
-                self.fragments[i] = MemoryRegion {
-                    base: new_base.as_u64(),
-                    length: new_length,
-                };
+                self.fragments[i] = MemoryRange::new_len(new_base, new_length);
             }
             return Some(Frame::from_start_address(aligned_base).unwrap());
         }
@@ -229,21 +141,21 @@ impl<'a> EntryWalker<'a> {
 /// An iterator over the used regions of memory.
 #[derive(Debug)]
 pub struct UsedRegions<'a> {
-    walker: &'a EntryWalker<'a>,
-    partial: Option<MemoryRegion>,
+    walker: &'a EntryWalker,
+    partial: Option<PhysRange>,
     index: usize,
 }
 
 impl<'a> UsedRegions<'a> {
     /// Creates a new `UsedRegions` iterator for the given `EntryWalker`.
-    pub fn new(walker: &'a EntryWalker<'a>) -> Self {
+    pub fn new(walker: &'a EntryWalker) -> Self {
         let partial = match walker.current_region() {
             Ok(region) => {
                 let full = walker.entries[walker.current_idx];
-                Some(MemoryRegion {
-                    base: full.base,
-                    length: region.base - full.base,
-                })
+                Some(PhysRange::new_len(
+                    full.range.start(),
+                    (region.start() - full.range.start()).as_u64(),
+                ))
             }
             Err(_) => None,
         };
@@ -256,7 +168,7 @@ impl<'a> UsedRegions<'a> {
 }
 
 impl Iterator for UsedRegions<'_> {
-    type Item = MemoryRegion;
+    type Item = PhysRange;
 
     fn next(&mut self) -> Option<Self::Item> {
         if let Some(partial) = self.partial.take() {
@@ -266,8 +178,8 @@ impl Iterator for UsedRegions<'_> {
         while self.index < self.walker.current_idx {
             let entry = self.walker.entries[self.index];
             self.index += 1;
-            if entry.entry_type == EntryType::USABLE {
-                return Some(MemoryRegion::from(entry));
+            if entry.ty == PhysMemType::Usable {
+                return Some(entry.range);
             }
         }
 
@@ -275,7 +187,7 @@ impl Iterator for UsedRegions<'_> {
     }
 }
 
-unsafe impl<S> FragmentManager<Frame<S>, S> for EntryWalker<'_>
+unsafe impl<S> FragmentManager<Frame<S>, S> for EntryWalker
 where
     S: FragmentSize,
 {
@@ -286,8 +198,8 @@ where
         }
 
         let region = self.current_region()?;
-        let (aligned, offset) = match region.align_for_with_offset::<S>() {
-            Some(aligned) => aligned,
+        let (aligned, offset) = match region.align_up_to::<S>() {
+            Some(aligned) => (aligned.start(), (aligned.start() - region.start()).as_u64()),
             None => {
                 self.advance_region()?;
                 return self.allocate_fragment();
@@ -295,17 +207,14 @@ where
         };
 
         let new_base = aligned + S::SIZE;
-        let new_length = region.length - S::SIZE - offset;
+        let new_length = region.size() - S::SIZE - offset;
         if new_length == 0 {
             // It's important that we tell the walker that this region is now fully used, so we can advance to the next one.
-            self.current.length = 0;
+            self.current.truncate(0);
             // We don't care if the walker runs out of usable regions, since it doesn't affect us.
             let _ = self.advance_region();
         } else {
-            self.current = MemoryRegion {
-                base: new_base.as_u64(),
-                length: new_length,
-            };
+            self.current = PhysRange::new_len(new_base, new_length);
         }
 
         Ok(Frame::from_start_address(aligned).unwrap())
@@ -317,7 +226,7 @@ where
     }
 }
 
-impl FullManager<FrameClass> for EntryWalker<'_> {}
+impl FullManager<FrameClass> for EntryWalker {}
 
 #[cfg(test)]
 mod tests {

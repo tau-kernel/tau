@@ -17,8 +17,7 @@ use tmm::{
     ContextualizedError, MapFlags, MemError,
     err::Contextualize,
     paging::{
-        Address, AddressExt, MemoryRange,
-        PageTableIndex, VirtAddr,
+        Address, AddressExt, MemoryRange, PageTableIndex, VirtAddr,
         asm::MountedAddressSpace,
         heapless::HeaplessAllocator,
         map::{GlobalMemoryProvider, MemoryMapper},
