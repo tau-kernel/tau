@@ -13,6 +13,7 @@ mod resource;
 pub mod securand;
 pub mod stacktrace;
 use core::mem;
+pub mod format;
 
 pub use id::{core_count, core_id, init_core_id, set_core_count};
 use lock_api::MappedRwLockReadGuard;

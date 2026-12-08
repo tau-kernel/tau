@@ -10,7 +10,7 @@ use rand_core::{Rng, SeedableRng, TryRng};
 use rs_sha512_256::{HasherContext, Sha512_256State};
 use spin::Mutex;
 
-use crate::OnceMutex;
+use crate::{OnceMutex, format, trace_disabled};
 
 mod arch {
     #[cfg(target_arch = "x86_64")]
@@ -112,8 +112,29 @@ pub fn add_entropy_source(source: fn() -> Option<u64>) {
     }
 }
 
-/// Initializes the secure random number generator with entropy from available sources.
-pub fn init_rng() {
+const fn comp_time_seed() -> Option<[u8; 32]> {
+    let mut c_val = match option_env!("TAU_RAND_SET_SEED") {
+        None => return None,
+        Some(v) => v,
+    };
+
+    let mut seed = [0; 32];
+    let mut i = 0;
+    while i < 32 {
+        let (byte, rest) = c_val.split_at(2);
+        c_val = rest;
+        seed[i] = match u8::from_str_radix(byte, 16) {
+            Ok(v) => v,
+            Err(_) => panic!("not a valid hexadecimal string",),
+        };
+        i += 1;
+    }
+    Some(seed)
+}
+
+const SEED: Option<[u8; 32]> = comp_time_seed();
+
+fn generate_seed() -> [u8; 32] {
     let mut entropy_sources = ENTROPY_SOURCES.lock();
 
     // Add hardware RNG and seed functions as entropy sources
@@ -140,13 +161,27 @@ pub fn init_rng() {
         }
     }
 
+    seed
+}
+
+/// Initializes the secure random number generator with entropy from available sources.
+pub fn init_rng() {
+    let seed = if let Some(seed) = SEED {
+        info!(target:"rng", "using provided rand seed {}", format::hex(&seed, false));
+        seed
+    } else {
+        info!(target:"rng", "generating seed ");
+        generate_seed()
+    };
+
+    trace_disabled!(
+        "cake.rand.print_seed",
+        "Using seed {}",
+        format::hex(&seed, false)
+    );
+
     let rng = ChaCha20Rng::from_seed(bytemuck::cast(seed));
     RNG.call_init(|| rng);
-
-    info!(target:"rng",
-        "Initialized secure random number generator with entropy from {} sources.",
-        entropy_sources.len(),
-    );
 
     info!(target:"rng", "data sample: {:x?} (if there's any patterns then there's a problem!)", RNG.get().next_u64());
 }

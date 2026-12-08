@@ -40,7 +40,7 @@ fn read_core_id() -> usize {
     return unsafe { IA32_TSC_AUX_MSR.read() } as usize;
 }
 
-unsafe fn write_core_id(_core_id: usize) {
+unsafe fn write_core_id(core_id: usize) {
     #[cfg(not(target_arch = "x86_64"))]
     return;
     #[cfg(target_arch = "x86_64")]
