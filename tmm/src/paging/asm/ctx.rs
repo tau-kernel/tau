@@ -33,11 +33,12 @@ impl CoreContext {
 
 static CONTEXTS: CoreLocal<RefCell<CoreContext>, NoDefaultInit> = CoreLocal::new(NoDefaultInit);
 
+#[track_caller]
 pub(crate) fn current() -> Result<RefMut<'static, CoreContext>, MemError> {
-    CONTEXTS
-        .try_get()
-        .map(|ads| ads.borrow_mut())
-        .ok_or(mem_err!(Uninit("core context")))
+    match CONTEXTS.try_get() {
+        Some(rfc) => Ok(rfc.borrow_mut()),
+        None => mem_err!(Err Uninit("mm context")),
+    }
 }
 
 pub(crate) fn init_current(ctx: CoreContext) -> Option<()> {

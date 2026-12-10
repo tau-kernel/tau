@@ -1,17 +1,20 @@
 use core::mem::ManuallyDrop;
 
-use cake::log::error;
+use cake::{log::error, securand::SecuRng};
 
 use crate::{
-    MapFlags, MemError,
+    ContextualizedError, MapFlags, MemError,
+    err::Contextualize,
+    mem_err,
     paging::{
-        Address, FragmentManager, FragmentSize, Frame, MemoryFragment,
-        MemoryRange, Page, Small, VirtAddr,
+        Address, FragmentManager, FragmentSize, Frame, MemoryFragment, MemoryRange, Page,
+        PageTableEntry, Small, VirtAddr,
         accessor::{self, PagetableAccessor},
         asm::{self, ctx},
         map::{Flush, MemoryMapper, SizedMemoryMapper},
         recursive::RecursivePageTable,
     },
+    region::MemoryRegion,
 };
 
 /// Represents an address space who's page structure is currently mapped into one of the auxiliary recursive slots of the current address space.
@@ -21,11 +24,40 @@ use crate::{
 pub struct MountedAddressSpace {
     pub(crate) l4_table_frame: Frame<Small>,
     pub(crate) table: RecursivePageTable<'static>,
+    region: MemoryRegion,
 }
 
 impl MountedAddressSpace {
-    pub fn create() -> Result<Self, MemError> {
-        todo!()
+    pub fn create() -> Result<Self, ContextualizedError> {
+        let mut ctx = ctx::current().with_ctx("failed to acquire core context")?;
+        let (region, pti) = ctx
+            .rm
+            .reserve_l4(&mut SecuRng, "tmm::mas")
+            .ok_or(mem_err!(OutOfMemory).with_ctx("failed to reserve l4"))?;
+
+        let l4_table_frame: Frame<Small> =
+            crate::reserve_frame().with_ctx("failed to allocate table frame")?;
+
+        drop(ctx);
+        unsafe {
+            super::init_table(l4_table_frame, pti, true)
+                .with_ctx("failed to init recursive mapping")?
+        };
+        let mut ctx = ctx::current().with_ctx("failed to acquire core context")?;
+
+        let entry = ctx.mapper.p4_mut().read_entry(pti);
+        assert!(!entry.is_present());
+        unsafe {
+            ctx.mapper
+                .p4_mut()
+                .set_entry(pti, PageTableEntry::new(l4_table_frame, MapFlags::WRITABLE))
+        };
+
+        Ok(Self {
+            l4_table_frame,
+            table: unsafe { RecursivePageTable::current(pti) },
+            region,
+        })
     }
 
     /// Copies `src_range` from the current address space into `dest_range` if present, otherwise it identity maps the source.

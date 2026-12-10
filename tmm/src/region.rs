@@ -202,7 +202,11 @@ impl<A: Allocator + Clone, const INLINE_CAP: usize> RegionManager<A, INLINE_CAP>
     }
 
     /// Reserves a L4 table entry with the given name.
-    pub fn reserve_l4<R: Rng>(&mut self, r: &mut R, name: &'static str) -> Option<PageTableIndex> {
+    pub fn reserve_l4<R: Rng>(
+        &mut self,
+        r: &mut R,
+        name: &'static str,
+    ) -> Option<(MemoryRegion, PageTableIndex)> {
         return self
             .fulfill_and_commit(
                 r,
@@ -214,7 +218,7 @@ impl<A: Allocator + Clone, const INLINE_CAP: usize> RegionManager<A, INLINE_CAP>
                     },
                 },
             )
-            .map(|v| v.range.start().l4_index());
+            .map(|v| (v, v.range.start().l4_index()));
     }
 
     /// Frees a region allocated with this region manager.

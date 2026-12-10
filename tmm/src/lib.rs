@@ -101,7 +101,7 @@ pub unsafe fn bootstrap_offset_in<A: Allocator + Clone>(
     let l4 = l4_frame
         .translate_offset(hhdm)
         .ok_or(MemError::InvalidOperation)?;
-    let idx = rm
+    let (_region, idx) = rm
         .reserve_l4(&mut SecuRng, "tmm::bootstrap_recursive")
         .ok_or(mem_err!(OutOfMemory))?;
     let l4 = unsafe { &mut *l4.as_mut_ptr::<PageTable>() };
@@ -197,6 +197,7 @@ pub unsafe fn unmap(range: MemoryRange<VirtAddr>) -> Result<(), MemError> {
 
 /// Allocates a virtual address range of the specified size without mapping it to any physical memory.
 #[must_use = "The returned virtual address must be freed with `free_virtspace` when it is no longer needed to avoid memory leaks and ensure proper resource management."]
+#[track_caller]
 pub fn reserve_virtual(layout: Layout) -> Result<MemoryRange<VirtAddr>, MemError> {
     if layout.size() > arch::VIRTUAL_ADDRESS_MAX as usize {
         return Err(MemError::OutOfMemory);
