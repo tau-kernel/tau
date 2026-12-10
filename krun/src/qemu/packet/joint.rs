@@ -1,5 +1,3 @@
-//! haha weed haha 420
-
 use std::{
     fs,
     io::{self, Write},

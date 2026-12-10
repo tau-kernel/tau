@@ -69,7 +69,6 @@ where
 
     fn get_current_core_cell_mut(&self) -> &mut Option<T> {
         let core_id = cake::core_id();
-        info!("{core_id}");
         if core_id == 0 {
             // SAFETY: We are the only thread running on the bootstrap core.
             unsafe { &mut *self.bootstrap.get() }
