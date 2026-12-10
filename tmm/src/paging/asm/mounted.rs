@@ -53,11 +53,17 @@ impl MountedAddressSpace {
                 .set_entry(pti, PageTableEntry::new(l4_table_frame, MapFlags::WRITABLE))
         };
 
-        Ok(Self {
+        let mut this = Self {
             l4_table_frame,
             table: unsafe { RecursivePageTable::current(pti) },
             region,
-        })
+        };
+
+        drop(ctx);
+        this.copy_mappings_from_base(crate::regions::memory_map::get_local_managed().range, None)
+            .with_ctx("failed to copy managed range")?;
+
+        Ok(this)
     }
 
     /// Copies `src_range` from the current address space into `dest_range` if present, otherwise it identity maps the source.
@@ -84,6 +90,7 @@ impl MountedAddressSpace {
 
         let mut ctx = ctx::current()?;
         ctx.mapper = unsafe { RecursivePageTable::current(md_self.table.recursive_index) };
+        drop(ctx); // Since we jump to another function, the Drop implementation doesn't get called. Explicitly drop the RefMut.
 
         unsafe {
             core::arch::asm! {
