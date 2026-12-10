@@ -34,6 +34,7 @@ fn add_trace_target(expr: &LitStr) -> std::io::Result<()> {
     let mut list = std::fs::OpenOptions::new()
         .read(true)
         .append(true)
+        .create(true)
         .open("target/trace_targets.txt")?;
 
     rustix::fs::flock(&list, FlockOperation::LockExclusive)?;

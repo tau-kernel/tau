@@ -5,17 +5,14 @@ use crate::{
     bitmap::VirtualMemoryManager,
     corelocal::{CoreLocal, NoDefaultInit},
     mem_err,
-    paging::{
-        Large, Page, heapless::HeaplessAllocator,
-        recursive::RecursivePageTable,
-    },
+    paging::{Large, Page, heapless::HeaplessAllocator, recursive::RecursivePageTable},
     region::RegionManager,
 };
 
 pub struct CoreContext {
     pub(crate) mapper: RecursivePageTable<'static>,
     pub(crate) vmm: Option<VirtualMemoryManager<'static>>,
-    pub(crate) rm: Option<RegionManager<HeaplessAllocator>>,
+    pub(crate) rm: RegionManager<HeaplessAllocator>,
     pub(crate) scratch_page: Page<Large>,
 }
 
@@ -23,11 +20,12 @@ impl CoreContext {
     pub(crate) fn bootstrap(
         mapper: RecursivePageTable<'static>,
         scratch_page: Page<Large>,
+        rm: RegionManager<HeaplessAllocator>,
     ) -> Self {
         Self {
             mapper,
             vmm: None,
-            rm: None,
+            rm,
             scratch_page,
         }
     }

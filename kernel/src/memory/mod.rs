@@ -126,7 +126,7 @@ fn map_kernel(_recursive_idx: PageTableIndex) -> Result<!, ContextualizedError> 
 }
 
 unsafe fn init_tmm() -> Result<PageTableIndex, ContextualizedError> {
-    let _memory_map = bootloader::memory_map();
+    let memory_map = bootloader::memory_map();
     let hhdm = bootloader::physical_memory_offset();
 
     let mut regions: RegionManager<HeaplessAllocator, 0x20> = RegionManager::new(
@@ -146,9 +146,9 @@ unsafe fn init_tmm() -> Result<PageTableIndex, ContextualizedError> {
     //     memory_map: convert_limine_slice(bootloader::memory_map()),
     // };
 
-    // info!("Initializing tmm {:?}", init);
-    // unsafe { tmm::init(init) }?;
-    // info!("Memory manager initialized");
+    info!("Initializing tmm");
+    unsafe { tmm::init(memory_map.into(), regions, recursive_idx) }?;
+    info!("Memory manager initialized");
 
     // Copy the kernel mappings into the managed range so it isn't lost when the kernel is remapped.
     let alloc = HeaplessAllocator::new(MapFlags::WRITABLE);

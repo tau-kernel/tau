@@ -1,7 +1,11 @@
 use core::mem::Alignment;
 
 use alloc::alloc::Allocator;
-use cake::{Rng, log::error, rand::RngExt};
+use cake::{
+    Rng,
+    log::{error, info},
+    rand::RngExt,
+};
 
 use crate::{
     MemError, align, arch, mem_err,
@@ -54,21 +58,16 @@ fn range_can_fulfill(free: VirtRange, req: &RegionRequest) -> Option<VirtRange> 
     }
 
     let range_start = align!(up, free.start().as_u64(), req.alignment.as_usize() as u64);
-    let range_end = align!(
-        down,
-        (free.end() - req.size).as_u64(),
-        req.alignment.as_usize() as u64
-    );
-
     // Handle the edge case where the aligned range is outside the free range.
-    if range_start > free.end().as_u64() || range_end < free.start().as_u64() {
+    if range_start > free.end().as_u64() {
+        return None;
+    }
+    let new_size = free.size() - (range_start - free.start().as_u64());
+    if new_size < req.size {
         return None;
     }
 
-    Some(VirtRange::new(
-        VirtAddr::new(range_start),
-        VirtAddr::new(range_end),
-    ))
+    Some(VirtRange::new_len(VirtAddr::new(range_start), new_size))
 }
 
 fn try_fullfil_with_range<R: Rng>(
@@ -78,7 +77,9 @@ fn try_fullfil_with_range<R: Rng>(
 ) -> Option<MemoryRegion> {
     let range = range_can_fulfill(free, req)?;
 
-    let base = r.random_range(range.start().as_u64()..=range.end().as_u64());
+    debug_assert!((range.end().as_u64() - (req.size + 1)) > range.start().as_u64());
+
+    let base = r.random_range(range.start().as_u64()..=(range.end().as_u64() - (req.size + 1)));
 
     let aligned_base = align!(down, base, req.alignment.as_usize() as u64);
     let allocated_range = VirtRange::new(
@@ -110,7 +111,6 @@ impl<A: Allocator + Clone, const INLINE_CAP: usize> RegionManager<A, INLINE_CAP>
         let r0 = &self.backing[first_idx];
         let r1 = &self.backing[first_idx + 1];
         let free_range = VirtRange::new(r0.range.end(), r1.range.start());
-
         try_fullfil_with_range(r, free_range, &req)
     }
 
@@ -138,9 +138,11 @@ impl<A: Allocator + Clone, const INLINE_CAP: usize> RegionManager<A, INLINE_CAP>
             }
         }
 
-        const MAX_ATTEMPTS: usize = 1000;
+        const MAX_ATTEMPTS: usize = 100000;
+        info!("regions: {:#?}, request: {:#?}", &*self.backing, req);
         for _ in 0..MAX_ATTEMPTS {
             let idx = r.random_range(0..self.backing.len() - 1);
+            info!("idx: {idx}");
             if let Some(region) = self.try_fullfil(r, idx, req) {
                 return Some(region);
             }

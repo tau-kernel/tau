@@ -79,7 +79,7 @@ macro_rules! dbg {
 pub fn _print(args: core::fmt::Arguments) {
     use core::fmt::Write;
 
-    let mut buf: ArrayString<0x1000> = ArrayString::new();
+    let mut buf: ArrayString<0x2000> = ArrayString::new();
 
     write!(&mut buf, "{}", args).unwrap();
 

@@ -297,7 +297,7 @@ where
     /// Attempts to create a new MemoryRange from the given start and end addresses.
     /// Returns `None` if the start address is greater than the end address
     pub const fn try_new(start: A, end: A) -> Option<Self> {
-        if start < end {
+        if start <= end {
             Some(Self { start, end })
         } else {
             None
@@ -316,6 +316,7 @@ where
 
     /// Creates a new MemoryRange from the given start address and length in bytes.
     /// Panics if the resulting end address would overflow.
+    #[track_caller]
     pub const fn new_len(start: A, length: u64) -> Self {
         Self::try_new_len(start, length).expect("MemoryRange::new_len: `start + length` overflowed")
     }
